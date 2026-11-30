@@ -24,6 +24,7 @@ Follow the evidence discipline of Ironclaw3D: independently runnable CPU tests, 
 | Performance | CPU ticks, frame time p50/p95, peak allocations/resources | representative large/small scenes |
 | Release | original-content-only launch, platform smoke, licence manifest | staged release with legacy content absent |
 | Android platform | virtual input sources, full-width touch ids and suppression, stable overlay roles and shared geometry/hit-testing, safe-area containment and control separation, independent full-output composition with logical-presentation reset recovery, contextual UI/gameplay dispatch, gamepad deadzone and transient state, gameplay-owned weapon cycling, pause-aware clock, audio pause/resume, renderer reset, SAF/WL6 validation and recovery, framebuffer equivalence, `[touch]` config | `python3 -m unittest discover -s tests -p test_android.py -v`; authorised-device screenshots and manual usability gates |
+| Shared presentation | Classic 320×200/320×240 compatibility, 640×400 canvas and 640×480 corrected presentation, widescreen fitting, menu geometry/hit-testing, text metrics, clipping, resize, display switching, renderer reset, overlay composition, config migration and cleanup | `test_ui_canvas.py`, `test_ui_composition.py`, `test_display.py`, `test_android.py`, `test_render.py`; R1–R5 evidence under `build/validation/shared-presentation/` |
 
 ## Proposed command interface (R0.6 to implement)
 
@@ -90,3 +91,21 @@ foreground lifecycle, interactive SAF selection and release signing remain
 `PARTIAL` or `NOT RUN`. A sanitizer or screenshot is not a substitute for the
 manual gates. See [`docs/ANDROID.md`](../ANDROID.md) for the gate matrix, exact
 commands and device procedure.
+
+### Shared presentation evidence boundary
+
+The presentation revision adds strict C11 canvas/transform and composition
+harnesses (`ui_canvas_tests.c`, `ui_composition_tests.c`) plus display and Android
+integration cases. It preserves the checked-in indexed visual baselines: R1 and
+R5 manifests contain the same 32 capture IDs, metadata and pixel hashes. The
+final synthetic regression is 265 OK, 21 skipped, exit 0; the sanitizer subset
+adds no findings. Captures and benchmark output are retained under
+`build/validation/shared-presentation/`.
+
+Automation proves geometry, state restoration, input convergence and indexed
+pixel stability. It does not prove visual quality, physical dead-zone feel,
+multi-finger usability, controller-connected play or device lifecycle. The R5
+production startup BMPs are byte-identical and are explicitly documented as
+startup/interface evidence rather than a visible menu-row comparison. See
+[`docs/milestones/PRESENTATION/R5_VALIDATION.md`](../milestones/PRESENTATION/R5_VALIDATION.md)
+for the complete PASS/NOT RUN matrix.

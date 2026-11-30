@@ -263,14 +263,34 @@ The configuration tests use Python 3.11+ for the independent standard-library
 
 ## Native visual settings (Milestones 7–8)
 
-Control → Display selects Original / High Resolution, fixed or Auto desktop
-resolution, Auto / 4:3 / 16:9 / 16:10 / 21:9 / 32:9 aspect, VSync, Integer / Fit
-and Nearest / Linear presentation filtering. Smooth Rendering enables
-read-only interpolation in High Resolution and automatically follows the active
-display's refresh, with a 60 FPS fallback and 240 FPS ceiling. There is no
-manual FPS selection. Original remains the default.
+Control → Display selects Original / High Resolution world rendering, fixed or
+Auto desktop resolution, Auto / 4:3 / 16:9 / 16:10 / 21:9 / 32:9 aspect, VSync,
+Integer / Fit and Nearest / Linear presentation filtering, plus Interface =
+Classic or Enhanced. Smooth Rendering enables read-only interpolation in High
+Resolution and automatically follows the active display's refresh, with a 60 FPS
+fallback and 240 FPS ceiling. There is no manual FPS selection. Original world
+rendering and Classic interface remain the defaults.
 Alt+Enter and F11 retain their existing functions; F12 writes a BMP in the
 SDL preference directory. No image or game-data files belong in the repository.
+
+### Shared presentation revision (R1–R5)
+
+The Interface setting is independent of the world renderer. Classic keeps the
+original 320×200 framebuffer and 320×240 corrected 4:3 presentation. Enhanced
+uses the shared 640×400 indexed design canvas presented at 640×480 corrected
+4:3; the world renderer's 640×480, 1280×720, 1920×1080 and Auto targets remain
+separate. One SDL texture path serves menus, startup art and the fallback
+classic frame; original bitmap art is nearest-neighbour doubled and gains no
+new detail. Android consumes the same shared geometry and presentation code;
+its touch overlay remains a separate full-output pass.
+
+Reports: [R1 audit](milestones/PRESENTATION/R1_AUDIT.md),
+[R2 canvas](milestones/PRESENTATION/R2_SHARED_CANVAS.md),
+[R3 menu composition](milestones/PRESENTATION/R3_MENU_COMPOSITION.md),
+[R4 input integration](milestones/PRESENTATION/R4_INTEGRATION.md) and
+[R5 final evidence](milestones/PRESENTATION/R5_VALIDATION.md). The final report
+includes changed files, commits, test results, benchmark deltas, capture paths
+and the physical gates that remain owner-only.
 
 The existing CART command builds the native renderer with C11/SDL3 and libm:
 

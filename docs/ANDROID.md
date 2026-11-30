@@ -1,10 +1,10 @@
 # Android port — implementation and validation record
 
-Status: **corrective touch-controller revision implemented; headless, sanitizer, desktop build, APK, install and bounded device-smoke gates complete; physical control feel, owner visual review, controller-connected gameplay and release gates NOT RUN**. Android is one more C11/SDL3/CART platform, not a separate game edition. The shared engine, original menus, fonts, colours, artwork, geometry, 70 Hz simulation and save format remain authoritative. Changes remain uncommitted on `feature/android-port`; no push or merge was performed.
+Status: **corrective touch-controller revision and shared presentation revision R1–R5 implemented and committed on `feature/android-port`; headless, sanitizer, desktop build, APK, install and bounded device-smoke gates complete; physical control feel, owner visual review, controller-connected gameplay, device lifecycle, interactive SAF re-certification and release gates NOT RUN**. Android is one more C11/SDL3/CART platform, not a separate game edition. The shared engine, original menus, fonts, colours, artwork, geometry, 70 Hz simulation and save format remain authoritative. No push or merge was performed.
 
-Baseline for this corrective revision: `853090f`
-Earlier Android platform revisions remain committed on `feature/android-port`.
-Corrective revision: current uncommitted source, test and documentation changes on `feature/android-port`.
+Historical corrective touch baseline: `853090f`.
+Shared presentation baseline: `34f59bf`.
+Final source commit: `71d7189` (R4); final evidence/documentation commits: `6e2dd69` and `7612a6d` (R5).
 
 ## Scope and boundaries
 
@@ -104,7 +104,42 @@ The source-tree `SDLActivity.java` in the sibling SDL checkout does contain the 
 - Gamepad turn uses a calibrated deadzone (`CONTROLLER_TURN_DEADZONE`), shoulder buttons emit weapon-cycle edges, transient state is resynced on active-pad changes, and UI/weapon edges are consumed once. Gamepad D-pad directions remain explicit digital flags and are unaffected by touch style.
 - UI pulses are context aware: confirmations consume only Y/N; normal menus consume Enter/Escape; gameplay uses `CT_MENU`. Neither stale Enter nor stale Escape can leak across a screen change.
 - Weapon cycling is resolved in gameplay-side `CheckWeaponChange()`/`WL_WeaponCycle()` using `gamestate.ammo`, `chosenweapon` and `bestweapon`; platform layers only emit cycle requests.
-- Direct menu taps are hit-tested against original 320×200 row geometry with `WL_MenuSelectRow()`. No duplicated menu layout or assets are introduced.
+- Direct menu taps pass through SDL's window→logical step and the shared
+  `W3R_UiLogicalToLegacy()` transform into original 320×200 coordinates. Row
+  selection and out-of-bounds rejection use `WL_MainMenuHitTest()`,
+  `WL_MenuContentRect()` and `WL_MenuContentContains()` from the same engine
+  geometry that draws the menus. No duplicated Android menu layout or assets
+  are introduced; confirmation pages keep their original left/right decision.
+
+## Shared presentation contracts (R1–R5)
+
+Android and desktop use the same SDL3 presentation and menu code. The optional
+Interface setting selects Classic (original 320×200 framebuffer, 320×240
+corrected presentation) or Enhanced (shared 640×400 indexed design canvas,
+640×480 corrected 4:3 logical presentation). The Enhanced world renderer's
+640×480, 1280×720, 1920×1080 and Auto targets remain independent of this
+setting. Original artwork stays nearest-neighbour scaled; the R2–R3 reports
+list which composition elements are drawn directly on the higher-resolution
+canvas and which assets remain pixel-scaled.
+
+Menu drawing and all input sources share one authoritative geometry. Keyboard,
+mouse, physical gamepad, Android virtual joystick and direct taps converge on
+original key edges and 320×200 menu coordinates; touches outside actual menu
+content do not select arbitrary rows. The touch overlay is still composed after
+the shared game/menu frame in full-output coordinates and is never scaled with
+the 2D canvas. Saved touch layouts, package identity, signing inputs, WL6
+import data, saves and display preferences were not changed by this revision.
+
+Evidence is in `build/validation/shared-presentation/` (ignored build
+artefacts). The final authorised-device smoke ran `adb install -r` without
+uninstall or data clear; all three app-private `config.toml` copies have SHA-256
+`251ae69467f499316cfb57ff2ab79cd1c0432832a86954a45002897d4d93784d`. Seven
+1340×800 captures (`state-00-launch.png` through `state-06-back.png`) are owner
+review evidence only. The final synthetic regression is 265 OK, 21 skipped;
+focused display and Android suites, sanitizer subset, desktop builds, render
+captures, benchmark comparison and debug APK build passed. See
+[`docs/milestones/PRESENTATION/R5_VALIDATION.md`](milestones/PRESENTATION/R5_VALIDATION.md)
+for the gate matrix and limitations.
 
 ## Corrected lifecycle contracts
 

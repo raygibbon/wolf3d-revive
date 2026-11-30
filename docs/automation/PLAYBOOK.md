@@ -491,6 +491,54 @@ configured Use/right mouse to remove. Repeat with high-resolution rendering
 disabled and enabled. The exact checklist and current gate states are in
 [`docs/experiments/LIVE_WORKSHOP_WALL_PLACEMENT.md`](../experiments/LIVE_WORKSHOP_WALL_PLACEMENT.md).
 
+## Verified shared-presentation workflow (R1–R5)
+
+Final evidence is under ignored `build/validation/shared-presentation/`. Use the
+existing render-capture and synthetic-performance workflows; do not add a second
+screenshot or benchmark helper. Run from the repository root with the same local
+SDL SDK used by the CART build:
+
+```sh
+export SDL_SDK=/path/to/cart/vendor/SDL
+export LD_LIBRARY_PATH="$SDL_SDK/build:$LD_LIBRARY_PATH"
+
+./build/tools/cart build --profile cart-sdl --verbose
+gcc -std=c11 -O0 -g3 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror \
+  -Isrc -I"$SDL_SDK/include" src/main.c src/engine/*.c src/platform/*.c \
+  "$SDL_SDK/build/libSDL3.a" -pthread -lm -o build/wolf3d-revive-debug
+
+python3 -m unittest discover -s tests -v
+SANITIZE=1 python3 -m unittest discover -s tests -p test_android.py -v
+python3 -m unittest discover -s tests -p test_display.py -v
+
+WOLF3D_BASELINE_DIR="$PWD/build/validation/shared-presentation/r5-desktop-captures" \
+  python3 -m unittest discover -s tests -p test_render.py -v
+python3 tools/r0_5_synthetic_perf.py --timeout 600 \
+  --out "$PWD/build/validation/shared-presentation/r5-perf"
+```
+
+The final source state is `71d7189`; automated results are 265 OK, 21 skipped
+in the full suite, 9 OK/3 skipped in the render suite, and PASS in the
+sanitizer subset. Compare `r5-perf/perf-summary.txt` against
+`baseline-perf/perf-summary.txt` from R1. Treat deltas as noisy synthetic
+software measurements, not FPS or real-device targets.
+
+For the production startup/interface captures, generate synthetic data once,
+use isolated `XDG_DATA_HOME` directories with `[display].interface` set to
+`classic` and `enhanced`, and run the production binary with `--menu --frames 1
+--capture`. The resulting BMPs show the startup indexed base before the frame
+loop and are byte-identical; they are not proof of a visible menu-row difference
+and must not be labelled as such.
+
+Android doctor, debug APK and bounded device smoke follow the existing commands
+in the "Verified Android procedures" section. Use `adb install -r` on an
+authorised device; never uninstall or clear data. Back up and compare
+`files/config.toml` before install, after install and after the run, then retain
+logcat and screenshots under `r5-android/`. The final run used device
+`136026527d84` and all three config hashes matched. Physical/visual gates stay
+`NOT RUN`; see
+[`docs/milestones/PRESENTATION/R5_VALIDATION.md`](../milestones/PRESENTATION/R5_VALIDATION.md).
+
 ## Required script contract
 
 - Compatible with the target toolchain; avoid unnecessary new dependencies.
