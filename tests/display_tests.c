@@ -10,6 +10,7 @@
 #include "engine/WL_DISPLAY.h"
 #include "engine/WL_UI_CANVAS.h"
 #include "engine/WL_UI_PRESENT.h"
+#include "engine/WL_HUD_PRESENT.h"
 #include "platform/sdl_input.h"
 #include "platform/sdl_video.h"
 #include "platform/touch_overlay.h"
@@ -376,10 +377,20 @@ static void Interface(void)
         CHECK(settings.high_resolution && settings.enhanced_ui);
         CHECK(settings.render_width==targets[i][0] && settings.render_height==targets[i][1]);
         ExpectMenuLogical(W3R_UI_PRESENT_4X3_W,W3R_UI_PRESENT_4X3_H,true);
+        uint64_t menu_uploads=VL_TestUICanvasUploads();
         CHECK(DemoLoopStartGame(ticks));Step(11);Pump();
-        CHECK(!W3R_UiCanvasEnabled());
-        /* World presentation is aspect-fitted: 1920x1080 displayed as 16:10,
-           for example, has a 1728x1080 logical scene but a 1920x1080 target. */
+        /* Enhanced gameplay keeps one canvas, but it now carries a transparent
+           native HUD instead of a doubled original status bar. */
+        CHECK(W3R_UiCanvasEnabled());
+        CHECK(VL_TestUICanvasUploads()>menu_uploads);
+        const w3r_byte *hud_pixels=W3R_UiCanvasPixels();CHECK(hud_pixels);
+        const wl_ui_rect *hud=WL_HudDesignRect();CHECK(hud);
+        size_t outside=(size_t)(hud->y-1)*W3R_UI_DESIGN_W+(size_t)(hud->x+300);
+        size_t inside=(size_t)(hud->y+2)*W3R_UI_DESIGN_W+(size_t)(hud->x+2);
+        CHECK(hud_pixels[outside]==0 && hud_pixels[inside]!=0);
+        Capture("e4-enhanced-high");
+        /* World presentation remains aspect-fitted: 1920x1080 displayed as
+           16:10 has a 1728x1080 logical scene but a 1920x1080 target. */
         Canvas(true,settings.aspect);
         Tap(SDL_SCANCODE_ESCAPE);Step(21);Pump();
         CHECK(DemoLoopState()==UI_MENU);
@@ -393,6 +404,37 @@ static void Interface(void)
     settings=Settings();settings.enhanced_ui=false;Set(settings);Pump();
     ExpectMenuLogical(W3R_UI_LEGACY_W,W3R_UI_CORRECTED_H,false);
     TapLegacyPoint(geometry->text_x,target_y,W3R_UI_LEGACY_W,W3R_UI_CORRECTED_H,false,control);
+
+    /* Classic high-resolution gameplay still uses the original framebuffer and
+       never enables or uploads the Enhanced interface canvas. */
+    settings=Settings();CHECK(!settings.enhanced_ui && settings.high_resolution);
+    uint64_t classic_uploads=VL_TestUICanvasUploads();
+    CHECK(DemoLoopStartGame(ticks));Step(11);Pump();
+    CHECK(!W3R_UiCanvasEnabled());
+    CHECK(VL_TestUICanvasUploads()==classic_uploads);
+    Canvas(true,settings.aspect);
+    Capture("e4-classic-high");
+    Tap(SDL_SCANCODE_ESCAPE);Step(21);Pump();
+    CHECK(DemoLoopState()==UI_MENU);
+    ExpectMenuLogical(W3R_UI_LEGACY_W,W3R_UI_CORRECTED_H,false);
+
+    /* Classic original renderer is also captured after preload, so the three
+       images compare like-for-like rendered gameplay states. */
+    settings=Settings();settings.high_resolution=false;Set(settings);Pump();
+    classic_uploads=VL_TestUICanvasUploads();
+    CHECK(DemoLoopStartGame(ticks));Step(11);Pump();
+    CHECK(!W3R_UiCanvasEnabled());
+    CHECK(VL_TestUICanvasUploads()==classic_uploads);
+    int original_w=0,original_h=0;SDL_RendererLogicalPresentation original_mode;
+    CHECK(SDL_GetRenderLogicalPresentation(renderer,&original_w,&original_h,&original_mode));
+    CHECK(original_w==W3R_UI_LEGACY_W && original_h==W3R_UI_CORRECTED_H);
+    CHECK(original_mode==SDL_LOGICAL_PRESENTATION_LETTERBOX ||
+          original_mode==SDL_LOGICAL_PRESENTATION_INTEGER_SCALE);
+    Capture("e4-classic-original");
+    Tap(SDL_SCANCODE_ESCAPE);Step(21);Pump();
+    CHECK(DemoLoopState()==UI_MENU);
+    ExpectMenuLogical(W3R_UI_LEGACY_W,W3R_UI_CORRECTED_H,false);
+
     Display_Connect(NULL,NULL);
     puts("Interface switching, shared input convergence, direct taps, renderer reset and world independence passed.");
 }

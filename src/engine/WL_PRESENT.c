@@ -38,6 +38,9 @@ void WL_PresentCapture(uint64_t tick)
     /* Died uses DOS weapon=-1; snapshots retain a valid unsigned index
        even though the died flag suppresses the held weapon entirely. */
     current.weapon=gamestate.weapon<0?0U:(unsigned)gamestate.weapon;current.weapon_frame=(unsigned)gamestate.weaponframe;
+    current.health=gamestate.health;current.ammo=gamestate.ammo;current.lives=gamestate.lives;
+    current.keys=gamestate.keys;current.score=gamestate.score;current.faceframe=gamestate.faceframe;
+    current.gotgatgun=WL_StatusGotGatling();
     current.died=gamestate.died;current.victory=gamestate.victoryflag;current.demo=Demo_Active();
     for(const objtype *o=player.next;o;o=o->next) {
         unsigned slot=(unsigned)(o-objlist);if(slot>=MAXACTORS || !o->state) continue;

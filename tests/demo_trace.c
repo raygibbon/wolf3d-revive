@@ -69,7 +69,7 @@ int main(int argc,char **argv)
                 unsigned w=640,h=480;
                 if(p.commands_consumed%128==0) { w=1280;h=720; }
                 if(p.commands_consumed%256==0) { w=1920;h=1080; }
-                if(!WL_PresentSample(WL_TickNS(t)+7142857,snapshot) || !WL_TargetInit(&target,pixels,1920*1080,w,h,w) || !WL_RenderSnapshot(&target,depth,1920,true,(p.commands_consumed%5==0)?32U:16U,9,snapshot,NULL)) return 2;
+                if(!WL_PresentSample(WL_TickNS(t)+7142857,snapshot) || !WL_TargetInit(&target,pixels,1920*1080,w,h,w) || !WL_RenderSnapshot(&target,depth,1920,true,(p.commands_consumed%5==0)?32U:16U,9,false,snapshot,NULL)) return 2;
             }
             Trace(n);
         }

@@ -98,6 +98,7 @@ bool DrawStatus(void)
         !StatusDrawPic(17,4,gotgatgun ? GOTGATLINGPIC : gamestate.health ? FACE1APIC+3*((100-gamestate.health)/16)+gamestate.faceframe : FACE8APIC)) return false;
     laststatus=gamestate;lastgatgun=gotgatgun;statusvalid=true;return true;
 }
+bool WL_StatusGotGatling(void) { return gotgatgun; }
 void	KnifeAttack (objtype *ob)
 {
 	objtype *check,*closest;

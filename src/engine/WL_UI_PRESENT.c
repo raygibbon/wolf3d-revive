@@ -3,6 +3,7 @@
    original framebuffer; this module never reads it except for the explicitly
    framed legacy panels used by non-main menu pages. */
 #include "WL_UI_PRESENT.h"
+#include "WL_HUD_PRESENT.h"
 #include "WL_MENU.h"
 #include "ID_CA.h"
 #include "ID_VL.h"
@@ -183,8 +184,7 @@ bool WL_UiPresentEnhanced(void)
     return LegacyPanelPage(state);
 }
 
-/* E4/E5 hooks are declared now so platform composition can add transparent
-   gameplay and Workshop layers without a second renderer. Until their milestone
-   reports exist these return false and draw nothing. */
-bool WL_UiPresentGameplay(void) { (void)W3R_UiCanvasClearTransparent();return true; }
+bool WL_UiPresentGameplay(const wl_present_snapshot *snapshot)
+{ return WL_HudCompose(snapshot); }
+/* E5 adds native Workshop panels; until then the hook stays transparent. */
 bool WL_UiPresentWorkshop(void) { (void)W3R_UiCanvasClearTransparent();return true; }

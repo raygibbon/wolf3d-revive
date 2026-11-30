@@ -530,6 +530,35 @@ use isolated `XDG_DATA_HOME` directories with `[display].interface` set to
 loop and are byte-identical; they are not proof of a visible menu-row difference
 and must not be labelled as such.
 
+## Verified gameplay capture workflow (E4)
+
+`--level --capture` also captures before preload finishes; it produced identical
+startup frames and must not be labelled as gameplay evidence. Capture actual
+post-preload gameplay through the existing `tests/display_tests.c` `interface`
+scenario instead of adding another screenshot helper. Build that harness with
+the same flags as `test_display.py` (excluding `src/main.c`), then run it with
+owned WL6 data and `WOLF3D_CAPTURE_DIR`:
+
+```sh
+export SDL_SDK=/path/to/cart/vendor/SDL
+export LD_LIBRARY_PATH="$SDL_SDK/build:$LD_LIBRARY_PATH"
+SOURCES=$(find src -name '*.c' ! -name 'main.c' | sort)
+gcc -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -g \
+  -DWOLF3D_DISPLAY_TEST -Isrc -I"$SDL_SDK/include" tests/display_tests.c \
+  $SOURCES "$SDL_SDK/build/libSDL3.a" -pthread -lm -o <out>/display-tests
+mkdir -p <out>/slots <out>/captures
+export SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software SDL_AUDIODRIVER=dummy
+export WOLF3D_DATA=/absolute/path/to/owned/WL6
+export WOLF3D_CAPTURE_DIR="$PWD/<out>/captures"
+<out>/display-tests "$WOLF3D_DATA" "$PWD/<out>/slots" interface
+```
+
+The harness names `e4-classic-original.bmp`, `e4-classic-high.bmp` and
+`e4-enhanced-high.bmp`, records the actual renderer/target/aspect in its caller,
+and exits 0 only after all interface assertions pass. Hashes and region checks
+are structural evidence; owner visual review remains a separate gate. See
+[`docs/milestones/PRESENTATION/E4_GAMEPLAY_COMPOSITION.md`](../milestones/PRESENTATION/E4_GAMEPLAY_COMPOSITION.md).
+
 Android doctor, debug APK and bounded device smoke follow the existing commands
 in the "Verified Android procedures" section. Use `adb install -r` on an
 authorised device; never uninstall or clear data. Back up and compare

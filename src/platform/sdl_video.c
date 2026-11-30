@@ -523,9 +523,11 @@ static bool VL_DrawScreen(void)
     if (!renderer || !texture) return false;
     bool changed=!uploaded || memcmp(last_frame,framebuffer,VL_PIXELS) || memcmp(last_palette,palette,768);
     bool world=WorldPresentation();
-    bool ui_canvas=enhanced_ui && MenuLikeState();
+    /* Enhanced keeps one canvas for menus and a transparent native HUD layer
+       over high-resolution gameplay. Classic and low-resolution gameplay never
+       enter this path. */
+    bool ui_canvas=enhanced_ui && (MenuLikeState() || (high_resolution && world));
     W3R_UiCanvasSetEnabled(ui_canvas);
-    if(ui_canvas && !WL_UiPresentEnhanced()) return false;
     if(high_resolution && world) {
         unsigned tw=render_width,th=render_height;
         if(!RenderSize(render_auto,&tw,&th)) { (void)DisplayError();tw=high.target.width;th=high.target.height; }
@@ -556,8 +558,14 @@ static bool VL_DrawScreen(void)
     bool dying=world && gamestate.died;
     bool interpolate=high_resolution && smooth && world && (GameCanSave() || Demo_Active() || (dying && death_phase==1)) && (!dying || death_phase==1) && !gamestate.victoryflag;
     bool sampled=interpolate && WL_PresentSample(SDL_GetTicksNS(),&presentation);
+    if(ui_canvas) {
+        if(world) {
+            const wl_present_snapshot *hud=sampled?&presentation:WL_PresentCurrent();
+            if(!WL_UiPresentGameplay(hud)) return SDL_SetError("Enhanced HUD composition failed");
+        } else if(!WL_UiPresentEnhanced()) return false;
+    }
     if(high_resolution && world && (!high_uploaded || changed || world!=high_world || sampled || sampled!=high_smooth || dying!=high_dying || (dying && (death_phase!=high_death_phase || death_cursor!=high_death_cursor)) || (world && (high_time!=gamestate.TimeCount || high_serial!=WL_RenderSerial())))) {
-        if(!WL_RenderSnapshot(&high.target,high_depth,WL_TARGET_MAX_WIDTH,world,high_scene.width,high_scene.height,sampled?&presentation:NULL,Audio_Pump)) return SDL_SetError("High-resolution scene rendering failed");
+        if(!WL_RenderSnapshot(&high.target,high_depth,WL_TARGET_MAX_WIDTH,world,high_scene.width,high_scene.height,enhanced_ui,sampled?&presentation:NULL,Audio_Pump)) return SDL_SetError("High-resolution scene rendering failed");
         WL_PROFILE_BEGIN(convert_start);
         /* Build words from RGBA bytes so the lookup is endian independent.
            malloc gives the destination the alignment required for word stores. */
@@ -597,7 +605,18 @@ static bool VL_DrawScreen(void)
     if(w<4 || h<3) return true;
     if(high_resolution && world) {
         SDL_FRect src={(float)high_scene.x,(float)high_scene.y,(float)high_scene.width,(float)high_scene.height};
-        return SDL_RenderTexture(renderer,high.texture,&src,NULL);
+        if(!SDL_RenderTexture(renderer,high.texture,&src,NULL)) return false;
+        if(ui_canvas) {
+            /* The design layer occupies the 4:3 corrected region inside the
+               aspect-fitted scene. Widescreen margins remain world background. */
+            wl_rectangle content;
+            if(!WL_AspectFit(high_scene.width,high_scene.height,4,3,&content))
+                return SDL_SetError("Invalid enhanced HUD geometry");
+            SDL_FRect destination={(float)content.x,(float)content.y,
+                                  (float)content.width,(float)content.height};
+            if(!SDL_RenderTexture(renderer,ui_texture,NULL,&destination)) return false;
+        }
+        return true;
     }
     if(ui_canvas) return SDL_RenderTexture(renderer,ui_texture,NULL,NULL);
     return SDL_RenderTexture(renderer,texture,NULL,NULL);

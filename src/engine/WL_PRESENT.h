@@ -17,6 +17,10 @@ typedef struct {
     int push_x,push_y,push_dir;unsigned push_state;int32_t push_offset;
     unsigned level,view_size,weapon,weapon_frame;uint32_t simulation_clock;
     unsigned ceiling,death_phase;uint32_t death_cursor;
+    /* Presentation-only interface data. These values are copied from the
+       simulation at capture time; drawing them never writes game state. */
+    int health,ammo,lives,keys,score,faceframe;
+    bool gotgatgun;
     bool died,victory,demo;
 } wl_present_snapshot;
 void WL_PresentReset(void);

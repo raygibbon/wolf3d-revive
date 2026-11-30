@@ -96,6 +96,8 @@ int WL_WeaponCycle(int current,int best,int direction);
 void T_Attack(bool attack);
 void UpdateFace(void);
 bool DrawStatus(void);
+/* Read-only face override used by the native Enhanced HUD snapshot. */
+bool WL_StatusGotGatling(void);
 void ResetStatus(void);
 void InvalidateStatus(void);
 void ClearPaletteShifts(void);

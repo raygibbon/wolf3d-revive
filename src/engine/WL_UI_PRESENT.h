@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include "WL_UI_CANVAS.h"
 #include "WL_MAIN.h"
+#include "WL_PRESENT.h"
 
 /* Compose the current interface state into the native 640x400 canvas. The
    caller enables the canvas first; Classic never enters this path. */
@@ -23,8 +24,8 @@ bool WL_MenuDesignToLegacy(int state, int design_x, int design_y,
                            int *legacy_x, int *legacy_y);
 bool WL_MenuSelectRowDesign(int x, int y);
 
-/* Enhanced gameplay/workshop presentation is added in later milestones; these
-   queries let the platform compose a transparent interface layer when active. */
-bool WL_UiPresentGameplay(void);
+/* Enhanced gameplay composes a transparent native HUD over the unchanged
+   world. Workshop native panels are added in E5. */
+bool WL_UiPresentGameplay(const wl_present_snapshot *snapshot);
 bool WL_UiPresentWorkshop(void);
 #endif

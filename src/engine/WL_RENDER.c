@@ -8,6 +8,7 @@
 #include "ID_PM.h"
 #include "ID_VL.h"
 #include "WL_PROFILE.h"
+#include "WL_HUD_PRESENT.h"
 #include "WL_WORKSHOP.h"
 #include <math.h>
 #include <string.h>
@@ -30,6 +31,7 @@ typedef struct {
     int32_t *depth;
     void (*service)(void);
     double angle;const wl_present_snapshot *snapshot;wl_ray_world rayworld;
+    bool enhanced_hud;double weapon_width,weapon_center_y;
 } view;
 static void Project(const view *v,int32_t x,int32_t y,int32_t bias,int32_t *nx,int32_t *ny)
 {
@@ -39,21 +41,22 @@ static void Project(const view *v,int32_t x,int32_t y,int32_t bias,int32_t *nx,i
 }
 /* Retain original two-half anchoring and transparency posts. Index zero can
    be opaque. Square DOS texels become 1:1.2 on the corrected 4:3 canvas. */
-static bool Shape(const view *v,double center,unsigned sprite,double width,int32_t distance,bool overlay)
+static bool Shape(const view *v,double center_x,double center_y,unsigned sprite,
+                  double width,int32_t distance,bool overlay)
 {
-    if(width<=0 || width>1000000 || center+width<0 || center-width>v->w) return true;
+    if(width<=0 || width>1000000 || center_x+width<0 || center_x-width>v->w) return true;
     w3r_byte pixels[4096],opaque[4096];
     if(!PM_DecodeSprite(sprite,pixels,opaque)) return false;
     const w3r_byte *page=PM_GetPage(PMSpriteStart+sprite,NULL);
     int first=(int)CA_LE16(page),last=(int)CA_LE16(page+2);
-    double height=width*1.2,top=((double)v->h-height)/2;
+    double height=width*1.2,top=center_y-height/2;
     int row_start[64],row_end[64];
     for(int sy=0;sy<64;++sy) {
         int y0=(int)floor(top+sy*height/64),y1=(int)floor(top+(sy+1)*height/64);
         row_start[sy]=y0<0?0:y0;row_end[sy]=y1>v->h?v->h:y1;
     }
     for(int half=0;half<2;++half) {
-        double cursor=center;
+        double cursor=center_x;
         int start=half?(first<32?32:first):31,stop=half?last:first;
         for(int sx=start;half?sx<=stop:sx>=stop;sx+=half?1:-1) {
             if(v->service && sx%4==0) v->service();
@@ -164,10 +167,10 @@ static bool Scene(view *v)
         sprites[j]=item;
     }
     for(unsigned i=0;i<count;++i)
-        if(!Shape(v,sprites[i].center,sprites[i].shape,sprites[i].width,sprites[i].depth,false)) return false;
+        if(!Shape(v,sprites[i].center,(double)v->h/2,sprites[i].shape,sprites[i].width,sprites[i].depth,false)) return false;
     static const unsigned weapons[4]={SPR_KNIFEREADY,SPR_PISTOLREADY,SPR_MACHINEGUNREADY,SPR_CHAINREADY};
-    if(!(v->snapshot?v->snapshot->died:gamestate.died) && !(v->snapshot?v->snapshot->victory:gamestate.victoryflag) && !Shape(v,(double)v->w/2,weapons[v->snapshot?v->snapshot->weapon:(unsigned)gamestate.weapon]+(v->snapshot?v->snapshot->weapon_frame:(unsigned)gamestate.weaponframe),(double)v->h/1.2,0,true)) return false;
-    bool ok=!(v->snapshot?v->snapshot->demo:Demo_Active()) || Shape(v,(double)v->w/2,SPR_DEMO,(double)v->h/1.2,0,true);
+    if(!(v->snapshot?v->snapshot->died:gamestate.died) && !(v->snapshot?v->snapshot->victory:gamestate.victoryflag) && !Shape(v,(double)v->w/2,v->weapon_center_y,weapons[v->snapshot?v->snapshot->weapon:(unsigned)gamestate.weapon]+(v->snapshot?v->snapshot->weapon_frame:(unsigned)gamestate.weaponframe),v->weapon_width,0,true)) return false;
+    bool ok=!(v->snapshot?v->snapshot->demo:Demo_Active()) || Shape(v,(double)v->w/2,(double)v->h/2,SPR_DEMO,(double)v->h/1.2,0,true);
     WL_PROFILE_END(sprites,sprite_start);return ok;
 }
 static void Bar(wl_render_target *t,int x,int y,int w,int h,w3r_byte color)
@@ -200,12 +203,16 @@ static void DeathFizzle(const view *v,unsigned phase,uint32_t cursor)
         }
     }
 }
-bool WL_RenderSnapshot(wl_render_target *target,int32_t *depth,size_t columns,bool world,unsigned aw,unsigned ah,const wl_present_snapshot *snapshot,void (*service)(void))
+bool WL_RenderSnapshot(wl_render_target *target,int32_t *depth,size_t columns,bool world,unsigned aw,unsigned ah,bool enhanced_hud,const wl_present_snapshot *snapshot,void (*service)(void))
 {
     if(!WL_TargetValid(target) || !WL_RenderResolution(target->width,target->height) || !depth || columns<target->width)
         return CA_Fail("Invalid high-resolution target/depth capacity");
     if(snapshot) {
-        if(!(snapshot->camera.angle>=0 && snapshot->camera.angle<360) || snapshot->count>MAXACTORS || snapshot->static_count>MAXSTATS || snapshot->door_count>64 || snapshot->ceiling>255 || snapshot->death_phase>3 || snapshot->weapon>3 || snapshot->weapon_frame>4 || snapshot->camera.x<0 || snapshot->camera.y<0 || snapshot->camera.x>64*TILEGLOBAL || snapshot->camera.y>64*TILEGLOBAL || snapshot->push_offset<0 || snapshot->push_offset>65535)
+        if(!(snapshot->camera.angle>=0 && snapshot->camera.angle<360) || snapshot->count>MAXACTORS || snapshot->static_count>MAXSTATS || snapshot->door_count>64 || snapshot->ceiling>255 || snapshot->death_phase>3 || snapshot->weapon>3 || snapshot->weapon_frame>4 || snapshot->camera.x<0 || snapshot->camera.y<0 || snapshot->camera.x>64*TILEGLOBAL || snapshot->camera.y>64*TILEGLOBAL || snapshot->push_offset<0 || snapshot->push_offset>65535 ||
+           snapshot->health<0 || snapshot->health>100 || snapshot->ammo<0 || snapshot->ammo>99 ||
+           snapshot->lives<0 || snapshot->lives>9 || snapshot->keys<0 || snapshot->keys>15 ||
+           snapshot->score<0 || snapshot->score>100000000 ||
+           snapshot->faceframe<0 || snapshot->faceframe>2)
             return CA_Fail("Invalid presentation snapshot");
         for(unsigned i=0;i<snapshot->count;++i) {
             if(snapshot->order[i]>=MAXACTORS) return CA_Fail("Invalid snapshot actor slot");
@@ -228,7 +235,10 @@ bool WL_RenderSnapshot(wl_render_target *target,int32_t *depth,size_t columns,bo
        The central 4:3 status artwork below is drawn over this background;
        do not leave black side gutters beneath the playfield. */
     if(scene_active) Bar(target,(int)scene.x,(int)scene.y,(int)scene.width,(int)scene.height,127);
-    for(unsigned y=scene_active?ui.height*4/5:0;y<ui.height;++y) {
+    /* Classic gameplay keeps the original status strip. Enhanced gameplay
+       leaves this area as world background for the transparent native HUD layer. */
+    unsigned hud_start=scene_active && !enhanced_hud?ui.height*4/5:scene_active?ui.height:0;
+    for(unsigned y=hud_start;y<ui.height;++y) {
         if(service && y%32==0) service();
         for(unsigned x=0;x<ui.width;++x)
             target->pixels[(size_t)(ui.y+y)*target->stride+ui.x+x]=framebuffer[(size_t)(y*200/ui.height)*320+x*320/ui.width];
@@ -238,6 +248,12 @@ bool WL_RenderSnapshot(wl_render_target *target,int32_t *depth,size_t columns,bo
     v.x=(int)(scene.x+(unsigned)VIEWX*scene.width/320);v.y=(int)(scene.y+(unsigned)VIEWY*scene.height/200);
     v.w=(int)(((unsigned)VIEWX+VIEWWIDTH)*scene.width/320)-(v.x-(int)scene.x);
     v.h=(int)(((unsigned)VIEWY+VIEWHEIGHT)*scene.height/200)-(v.y-(int)scene.y);
+    v.enhanced_hud=enhanced_hud;
+    v.weapon_width=(double)v.h/1.2;v.weapon_center_y=(double)v.h/2;
+    if(enhanced_hud) {
+        v.weapon_width=(double)WL_HudWeaponWidth(scene.width,scene.height);
+        v.weapon_center_y=WL_HudWeaponCenterY(scene.width,scene.height)-(double)(v.y-(int)scene.y);
+    }
     /* Fixed vertical framing: horizontal visibility grows with aspect. */
     v.focal=(double)scene.height*4/3*(double)VIEWWIDTH/320/2*(FOCALLENGTH+MINDIST)/32768;
     v.snapshot=snapshot;v.angle=snapshot?snapshot->camera.angle:player.angle;
@@ -267,6 +283,6 @@ bool WL_RenderSnapshot(wl_render_target *target,int32_t *depth,size_t columns,bo
 }
 
 bool WL_RenderFrameAspect(wl_render_target *target,int32_t *depth,size_t columns,bool world,unsigned aw,unsigned ah,void (*service)(void))
-{ return WL_RenderSnapshot(target,depth,columns,world,aw,ah,NULL,service); }
+{ return WL_RenderSnapshot(target,depth,columns,world,aw,ah,false,NULL,service); }
 bool WL_RenderFrame(wl_render_target *target,int32_t *depth,size_t columns,bool world,void (*service)(void))
 { return WL_RenderFrameAspect(target,depth,columns,world,4,3,service); }

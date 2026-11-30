@@ -11,8 +11,10 @@
 #include "engine/ID_US_1.h"
 #include "engine/WL_UI_CANVAS.h"
 #include "engine/WL_UI_PRESENT.h"
+#include "engine/WL_HUD_PRESENT.h"
 #include "platform/sdl_video.h"
 #include <SDL3/SDL.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -97,6 +99,52 @@ static void DesignGeometry(void)
     CHECK(!WL_MenuDesignToLegacy(UI_SOUND,0,0,&legacy_x,&legacy_y));
 }
 
+static uint32_t CanvasHash(const w3r_byte *rgba)
+{
+    uint32_t hash=2166136261U;
+    for(size_t i=0;i<(size_t)W3R_UI_CANVAS_PIXELS*4U;++i) hash=(hash^(uint32_t)rgba[i])*16777619U;
+    return hash;
+}
+static void GameplayHud(void)
+{
+    const wl_ui_rect *panel=WL_HudDesignRect();
+    CHECK(panel && panel->x==8 && panel->y==304 && panel->width==624 && panel->height==88);
+    CHECK(panel->y+panel->height<=W3R_UI_DESIGN_H);
+    for(unsigned cell=0;cell<WL_HUD_CELL_COUNT;++cell) {
+        wl_ui_rect rect={0};
+        CHECK(WL_HudCellRect(cell,&rect));
+        CHECK(rect.x>=panel->x && rect.y>=panel->y);
+        CHECK(rect.x+rect.width<=panel->x+panel->width);
+        CHECK(rect.y+rect.height<=panel->y+panel->height);
+    }
+    wl_ui_rect invalid={0};
+    CHECK(!WL_HudCellRect(WL_HUD_CELL_COUNT,&invalid));
+    /* Weapon scale is a design decision, not the raycaster's v.h/1.2. */
+    CHECK(WL_HudWeaponWidth(640,480)==256 && WL_HudWeaponWidth(1920,1080)==576);
+    CHECK(WL_HudWeaponWidth(0,480)==0 && WL_HudWeaponCenterY(0,480)==0.0);
+    CHECK(fabs(WL_HudWeaponCenterY(640,480)-196.8)<0.01);
+    CHECK(WL_HudWeaponWidth(640,480)!=(unsigned)(VIEWHEIGHT*480/200/1.2));
+
+    wl_present_snapshot sample={0};
+    sample.health=100;sample.ammo=8;sample.lives=3;sample.keys=3;sample.score=0;
+    sample.faceframe=0;sample.weapon=1;sample.level=1;
+    W3R_UiCanvasSetEnabled(true);
+    CHECK(WL_UiPresentGameplay(&sample));
+    w3r_byte *rgba=malloc((size_t)W3R_UI_CANVAS_PIXELS*4U);CHECK(rgba);
+    CHECK(W3R_UiCanvasConvertRGBA(gamepal,rgba,(size_t)W3R_UI_CANVAS_PIXELS*4U));
+    size_t outside=(size_t)(panel->y-1)*W3R_UI_DESIGN_W+(size_t)(panel->x+300);
+    size_t inside=(size_t)(panel->y+2)*W3R_UI_DESIGN_W+(size_t)(panel->x+2);
+    CHECK(rgba[outside*4U+3U]==0 && rgba[inside*4U+3U]==255);
+    uint32_t baseline=CanvasHash(rgba);
+    sample.health=40;sample.ammo=17;sample.keys=1;sample.score=123450;sample.faceframe=2;
+    CHECK(WL_UiPresentGameplay(&sample));
+    CHECK(W3R_UiCanvasConvertRGBA(gamepal,rgba,(size_t)W3R_UI_CANVAS_PIXELS*4U));
+    CHECK(CanvasHash(rgba)!=baseline);
+    sample.health=101;CHECK(!WL_UiPresentGameplay(&sample));
+    sample.health=40;CHECK(!WL_UiPresentGameplay(NULL));
+    free(rgba);
+    puts("Native HUD geometry, transparency, snapshot sensitivity and weapon scale passed.");
+}
 static void Geometry(void)
 {
     const wl_main_menu_geometry *geometry=WL_MainMenuGeometry();
@@ -183,6 +231,7 @@ int main(int argc,char **argv)
     CanvasIsNative("main menu");
     Geometry();
     DesignGeometry();
+    GameplayHud();
 
     /* Classic falls back to the original 320x240 framebuffer; re-enabling
        Enhanced recomposes from the shared menu state in native design space. */

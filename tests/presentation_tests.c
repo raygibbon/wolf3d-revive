@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include "engine/WL_PRESENT.h"
 #include "engine/WL_RENDER.h"
+#include "engine/WL_HUD_PRESENT.h"
 #include "engine/WL_SAVE.h"
 #include "engine/WL_CONTROLS.h"
 #include "engine/ID_CA.h"
@@ -108,26 +109,74 @@ static void Images(void)
     wl_render_target target;int32_t depth[640];CHECK(WL_TargetInit(&target,pixels,640*480,640,480,640));
     CT_Reset(CT_CLASSIC);CHECK(GameStart(0));CT_Key(SDL_SCANCODE_RIGHT,true);CHECK(GameStep(1) && GameStep(2));
     uint32_t images[3],before=State();uint64_t times[]={WL_TickNS(2),Half(2),WL_TickNS(3)};
-    for(unsigned i=0;i<3;++i) { CHECK(WL_PresentSample(times[i],sample));CHECK(WL_RenderSnapshot(&target,depth,640,true,16,9,sample,NULL));images[i]=Hash(pixels,640*480); }
+    for(unsigned i=0;i<3;++i) { CHECK(WL_PresentSample(times[i],sample));CHECK(WL_RenderSnapshot(&target,depth,640,true,16,9,false,sample,NULL));images[i]=Hash(pixels,640*480); }
     CHECK(images[0]!=images[1] && images[1]!=images[2] && State()==before);
     objtype saved=player;w3r_byte tiles[64][64];doorobj_t doors[64];memcpy(tiles,tilemap,sizeof(tiles));memcpy(doors,doorobjlist,sizeof(doors));
     unsigned door_count=doornum,statics=statcount,offset=pwallpos;
     player.angle=999;player.next=NULL;memset(tilemap,1,sizeof(tilemap));doornum=statcount=0;pwallpos=63;
-    CHECK(WL_RenderSnapshot(&target,depth,640,true,16,9,sample,NULL));CHECK(Hash(pixels,640*480)==images[2]);
+    CHECK(WL_RenderSnapshot(&target,depth,640,true,16,9,false,sample,NULL));CHECK(Hash(pixels,640*480)==images[2]);
     player=saved;memcpy(tilemap,tiles,sizeof(tiles));memcpy(doorobjlist,doors,sizeof(doors));doornum=door_count;statcount=statics;pwallpos=offset;CHECK(State()==before);
-    sample->camera.angle=NAN;CHECK(!WL_RenderSnapshot(&target,depth,640,true,16,9,sample,NULL));
+    sample->camera.angle=NAN;CHECK(!WL_RenderSnapshot(&target,depth,640,true,16,9,false,sample,NULL));
     CHECK(GameStart(0));player.x=2*TILEGLOBAL+32768;player.y=3*TILEGLOBAL+32768;player.angle=0;player.next=NULL;statcount=0;
     memset(tilemap,0,sizeof(tilemap));for(unsigned i=0;i<64;++i) tilemap[0][i]=tilemap[63][i]=tilemap[i][0]=tilemap[i][63]=1;
     for(unsigned y=1;y<63;++y) tilemap[4][y]=1;
     tilemap[4][3]=128;doornum=1;doorobjlist[0]=(doorobj_t){4,3,0,true,dr_opening,0,0};
     WL_PresentReset();WL_PresentCapture(200);doorobjlist[0].position=65535;WL_PresentCapture(201);
-    for(unsigned i=0;i<3;++i) { uint64_t t=i==0?WL_TickNS(201):i==1?Half(201):WL_TickNS(202);CHECK(WL_PresentSample(t,sample));CHECK(WL_RenderSnapshot(&target,depth,640,true,16,9,sample,NULL));images[i]=Hash(pixels,640*480); }
+    for(unsigned i=0;i<3;++i) { uint64_t t=i==0?WL_TickNS(201):i==1?Half(201):WL_TickNS(202);CHECK(WL_PresentSample(t,sample));CHECK(WL_RenderSnapshot(&target,depth,640,true,16,9,false,sample,NULL));images[i]=Hash(pixels,640*480); }
     CHECK(images[0]!=images[1] && images[1]!=images[2]);
     tilemap[4][3]=0xc1;pwallstate=1;pwallpos=0;pwallx=4;pwally=3;pwalldir=0;WL_PresentReset();WL_PresentCapture(210);
     pwallpos=32;WL_PresentCapture(211);
-    for(unsigned i=0;i<3;++i) { uint64_t t=i==0?WL_TickNS(211):i==1?Half(211):WL_TickNS(212);CHECK(WL_PresentSample(t,sample));CHECK(WL_RenderSnapshot(&target,depth,640,true,16,9,sample,NULL));images[i]=Hash(pixels,640*480); }
+    for(unsigned i=0;i<3;++i) { uint64_t t=i==0?WL_TickNS(211):i==1?Half(211):WL_TickNS(212);CHECK(WL_PresentSample(t,sample));CHECK(WL_RenderSnapshot(&target,depth,640,true,16,9,false,sample,NULL));images[i]=Hash(pixels,640*480); }
     CHECK(images[0]!=images[1] && images[1]!=images[2]);
     free(pixels);free(sample);GameStop();puts("Intermediate camera, door and pushwall images are distinct; snapshot rays ignore the mutable live world.");
+}
+static uint32_t RegionHash(const void *p,size_t start,size_t length)
+{
+    const unsigned char *bytes=(const unsigned char *)p+start;uint32_t hash=2166136261U;
+    while(length--) hash=(hash^*bytes++)*16777619U;
+    return hash;
+}
+static void EnhancedRender(void)
+{
+    uint8_t *classic=malloc(640*480),*enhanced=malloc(640*480);
+    wl_present_snapshot *sample=malloc(sizeof(*sample));
+    CHECK(classic && enhanced && sample);
+    wl_render_target target;int32_t depth[640];
+    CHECK(WL_TargetInit(&target,classic,640*480,640,480,640));
+    CT_Reset(CT_CLASSIC);CHECK(GameStart(0));
+    CHECK(WL_PresentSample(WL_TickNS(1),sample));
+    CHECK(sample->health==gamestate.health && sample->ammo==gamestate.ammo &&
+          sample->lives==gamestate.lives && sample->keys==gamestate.keys &&
+          sample->score==gamestate.score && sample->faceframe==gamestate.faceframe);
+    uint32_t state=State();
+    CHECK(WL_RenderSnapshot(&target,depth,640,true,4,3,false,sample,NULL));
+    CHECK(State()==state);
+    wl_rectangle scene,ui;
+    CHECK(WL_AspectFit(640,480,4,3,&scene) && WL_AspectFit(scene.width,scene.height,4,3,&ui));
+    ui.x+=scene.x;ui.y+=scene.y;
+    size_t hud_start=(size_t)(ui.y+ui.height*4U/5U)*640U+(size_t)ui.x;
+    size_t hud_bytes=(size_t)ui.height/5U*ui.width;
+    for(unsigned y=ui.height*4/5;y<ui.height;++y)
+        for(unsigned x=0;x<ui.width;++x) {
+            w3r_byte expected=framebuffer[(size_t)(y*200/ui.height)*320+(size_t)(x*320/ui.width)];
+            CHECK(classic[(size_t)(ui.y+y)*640+ui.x+x]==expected);
+        }
+    uint32_t classic_hud=RegionHash(classic,hud_start,hud_bytes);
+    target.pixels=enhanced;
+    CHECK(WL_RenderSnapshot(&target,depth,640,true,4,3,true,sample,NULL));
+    CHECK(RegionHash(enhanced,hud_start,hud_bytes)!=classic_hud);
+    uint32_t enhanced_hash=Hash(enhanced,640*480);
+    int saved_health=sample->health,saved_ammo=sample->ammo;
+    sample->health=saved_health==70?40:70;sample->ammo=saved_ammo==17?8:17;
+    CHECK(WL_RenderSnapshot(&target,depth,640,true,4,3,true,sample,NULL));
+    CHECK(Hash(enhanced,640*480)==enhanced_hash); /* HUD lives in the UI layer. */
+    sample->health=101;CHECK(!WL_RenderSnapshot(&target,depth,640,true,4,3,true,sample,NULL));
+    sample->ammo=-1;CHECK(!WL_RenderSnapshot(&target,depth,640,true,4,3,true,sample,NULL));
+    CHECK(WL_HudWeaponWidth(640,480)==256 && WL_HudWeaponWidth(1280,720)==384);
+    CHECK(WL_HudWeaponWidth(640,480)!=(unsigned)(VIEWHEIGHT*480/200/1.2));
+    CHECK(State()==state);
+    free(classic);free(enhanced);free(sample);GameStop();
+    puts("Enhanced renderer omits the doubled Classic HUD, keeps simulation immutable and scales weapons independently.");
 }
 static void Rates(const char *directory)
 {
@@ -144,7 +193,7 @@ static void Rates(const char *directory)
                 CT_Key(SDL_SCANCODE_LCTRL,tick%20<5);CHECK(GameStep(tick));
             }
             CHECK(WL_PresentSample(now,sample));uint32_t state=State(),immutable=Hash(WL_PresentCurrent(),sizeof(*sample));
-            CHECK(WL_RenderSnapshot(&target,depth,640,true,16,9,sample,NULL));
+            CHECK(WL_RenderSnapshot(&target,depth,640,true,16,9,false,sample,NULL));
             CHECK(State()==state && immutable==Hash(WL_PresentCurrent(),sizeof(*sample)));
         }
         CHECK(tick==140 && gamestate.TimeCount==140);
@@ -161,5 +210,5 @@ static void Rates(const char *directory)
 int main(int argc,char **argv)
 {
     CHECK(argc==3);MM_Startup();CHECK(CA_Startup(argv[1]));CHECK(Save_SetDirectory(argv[2]));
-    Snapshots();Images();Rates(argv[2]);CA_Shutdown();MM_Shutdown();CHECK(!MM_TotalBytes());return 0;
+    Snapshots();Images();EnhancedRender();Rates(argv[2]);CA_Shutdown();MM_Shutdown();CHECK(!MM_TotalBytes());return 0;
 }
