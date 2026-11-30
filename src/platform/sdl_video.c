@@ -3,6 +3,9 @@
 #include "sdl_video.h"
 #include "sdl_audio.h"
 #include "sdl_input.h"
+#include "touch_overlay.h"
+#include "controller_input.h"
+#include "virtual_input.h"
 #include "engine/ID_TIME.h"
 #include "engine/WL_CONTROLS.h"
 #include "engine/ID_VL.h"
@@ -92,6 +95,11 @@ static Uint64 request_deadline;
 static int applied_w,applied_h;
 static SDL_RendererLogicalPresentation applied_mode=SDL_LOGICAL_PRESENTATION_DISABLED;
 static bool suspended,timing_reset;
+#ifdef __ANDROID__
+/* Touch-generated synthetic mouse events are ignored for one short window. */
+static unsigned touch_fingers;
+static uint64_t last_touch_ns;
+#endif
 static char display_error[160];
 static bool consumed[SDL_SCANCODE_COUNT];
 #ifdef WOLF3D_DISPLAY_TEST
@@ -119,6 +127,56 @@ static bool SDLCALL LifecycleWatch(void *userdata, SDL_Event *event)
     }
     return true;
 }
+#ifdef __ANDROID__
+static bool MenuLikeState(void)
+{
+    ui_state state=DemoLoopState();
+    return state!=UI_GAME && state!=UI_DEMO && state!=UI_DONE;
+}
+/* Finger positions and SDL_RenderCoordinatesFromWindow both use window
+   coordinates, so the safe area is applied in that same space. */
+static void UpdateTouchLayout(void)
+{
+    int w=0,h=0;
+    if(!window || !SDL_GetWindowSize(window,&w,&h) || w<1 || h<1) return;
+    SDL_Rect safe={0};int sx=0,sy=0,sw=w,sh=h;
+    if(SDL_GetWindowSafeArea(window,&safe) && safe.w>0 && safe.h>0 &&
+       safe.x>=0 && safe.y>=0 && safe.x+safe.w<=w && safe.y+safe.h<=h) {
+        sx=safe.x;sy=safe.y;sw=safe.w;sh=safe.h;
+    }
+    TouchOverlay_SetLayout(w,h,sx,sy,sw,sh);
+}
+static void HandleFinger(const SDL_Event *event)
+{
+    float nx=event->tfinger.x,ny=event->tfinger.y;
+    if(!(nx>=0.0f && nx<=1.0f && ny>=0.0f && ny<=1.0f)) return;
+    last_touch_ns=SDL_GetTicksNS();
+    switch(event->type) {
+    case SDL_EVENT_FINGER_DOWN:
+        if(!TouchOverlay_FingerHeld(event->tfinger.fingerID)) ++touch_fingers;
+        TouchOverlay_FingerDown(event->tfinger.fingerID,nx,ny);
+        break;
+    case SDL_EVENT_FINGER_MOTION:
+        TouchOverlay_FingerMove(event->tfinger.fingerID,nx,ny);
+        break;
+    case SDL_EVENT_FINGER_UP:
+    case SDL_EVENT_FINGER_CANCELED:
+        if(TouchOverlay_FingerHeld(event->tfinger.fingerID) && touch_fingers) --touch_fingers;
+        TouchOverlay_FingerUp(event->tfinger.fingerID,event->type==SDL_EVENT_FINGER_CANCELED);
+        break;
+    default:break;
+    }
+}
+static void ConsumeMenuTap(void)
+{
+    float nx=0.0f,ny=0.0f;
+    if(!TouchOverlay_ConsumeTap(&nx,&ny)) return;
+    int ww=0,wh=0;float x=0.0f,y=0.0f;
+    if(!window || !SDL_GetWindowSize(window,&ww,&wh) || ww<1 || wh<1 ||
+       !SDL_RenderCoordinatesFromWindow(renderer,(float)ww*nx,(float)wh*ny,&x,&y)) return;
+    VirtualInput_HandleTap((int)x,(int)y);
+}
+#endif
 static bool Fullscreen(void) { return window && (SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN)!=0; }
 static bool DisplayError(void)
 {
@@ -279,6 +337,10 @@ const char *VL_Error(void) { return SDL_GetError(); }
 
 void VL_Shutdown(void)
 {
+#ifdef __ANDROID__
+    VirtualInput_Shutdown();
+    touch_fingers=0;last_touch_ns=0;
+#endif
     SDL_RemoveEventWatch(LifecycleWatch,NULL);
     IN_SDLFocusLost();
 #ifdef WOLF3D_DISPLAY_TEST
@@ -328,6 +390,11 @@ bool VL_StartupWithContext(const game_context_t *ctx)
                                 SDL_TEXTUREACCESS_STREAMING, W3R_SCREEN_WIDTH, W3R_SCREEN_HEIGHT);
     if (!texture || !SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST) ||
         !ApplyPresentation()) goto failed;
+#ifdef __ANDROID__
+    Controller_Init();
+    TouchOverlay_ClearAll();
+    UpdateTouchLayout();
+#endif
     SDL_AddEventWatch(LifecycleWatch,NULL);
     suspended=false;timing_reset=false;
     IN_SDLReset();uploads = 0;
@@ -456,6 +523,11 @@ bool VW_UpdateScreen(void)
     SyncCapture();Audio_Pump();
     if(!VL_DrawScreen()) return false;
     Audio_Pump();
+#ifdef __ANDROID__
+    /* Composition boundary: overlay sits above the untouched game frame and
+       disappears completely before the final present when hidden. */
+    TouchOverlay_Draw(renderer);
+#endif
     uint64_t start=SDL_GetTicksNS();bool ok=SDL_RenderPresent(renderer);
     present_ns=SDL_GetTicksNS()-start;
 #ifdef WOLF3D_BENCHMARK
@@ -479,6 +551,9 @@ bool VL_Capture(const char *path)
 bool VL_PollQuit(void)
 {
     SyncCapture();
+#ifdef __ANDROID__
+    TouchOverlay_SetMenuMode(MenuLikeState());
+#endif
     SDL_Event event;
     bool quit = false;
     while (SDL_PollEvent(&event)) {
@@ -486,12 +561,33 @@ bool VL_PollQuit(void)
         else if (event.type == SDL_EVENT_WINDOW_RESIZED || event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
             /* Surface recreation or rotation: recompute logical presentation. */
             applied_mode=SDL_LOGICAL_PRESENTATION_DISABLED;applied_w=applied_h=0;
+#ifdef __ANDROID__
+            UpdateTouchLayout();
+#endif
         }
         else if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) { memset(consumed,0,sizeof(consumed));IN_SDLFocusLost(); }
         else if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) IN_SDLFocusGained();
+#ifdef __ANDROID__
+        else if (event.type == SDL_EVENT_GAMEPAD_ADDED || event.type == SDL_EVENT_GAMEPAD_REMOVED)
+            Controller_HandleEvent(&event);
+        else if (event.type == SDL_EVENT_FINGER_DOWN || event.type == SDL_EVENT_FINGER_MOTION ||
+                 event.type == SDL_EVENT_FINGER_UP || event.type == SDL_EVENT_FINGER_CANCELED)
+            HandleFinger(&event);
+        /* SDL can synthesise mouse events from touches; ignore those while a
+           finger is down and for a short settling window afterwards. */
+        else if (event.type == SDL_EVENT_MOUSE_MOTION) {
+            if(!touch_fingers && (!last_touch_ns || SDL_GetTicksNS()-last_touch_ns>=300000000ULL))
+                IN_SDLPointerMotion(event.motion.xrel,event.motion.yrel);
+        }
+        else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
+            if(!touch_fingers && (!last_touch_ns || SDL_GetTicksNS()-last_touch_ns>=300000000ULL))
+                IN_SDLMouseButton(event.button.button,event.type==SDL_EVENT_MOUSE_BUTTON_DOWN);
+        }
+#else
         else if (event.type == SDL_EVENT_MOUSE_MOTION) IN_SDLPointerMotion(event.motion.xrel,event.motion.yrel);
         else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP)
             IN_SDLMouseButton(event.button.button,event.type==SDL_EVENT_MOUSE_BUTTON_DOWN);
+#endif
         else if(event.type==SDL_EVENT_KEY_DOWN || event.type==SDL_EVENT_KEY_UP) {
             if(!Shortcut(&event.key)) {
                 if(event.type==SDL_EVENT_KEY_DOWN && event.key.repeat) IN_SDLRepeat((unsigned)event.key.scancode);
@@ -500,6 +596,9 @@ bool VL_PollQuit(void)
         }
 
     }
+#ifdef __ANDROID__
+    ConsumeMenuTap();
+#endif
     SyncCapture();return quit;
 }
 

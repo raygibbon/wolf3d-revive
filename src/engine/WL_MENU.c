@@ -97,6 +97,15 @@ bool SetupControlPanel(uint64_t ticks)
     ResetMenuCursor(ticks);move_next=ticks;
     return DrawMainMenu();
 }
+bool WL_MenuSelectRow(int x,int y)
+{
+    /* DrawWindow(68,32,178,MAIN_MENU_ROW*MENU_COUNT+6), rows at y=35+i*12.
+       Hit bands reuse that geometry; no Android-only menu layout is added. */
+    if(x<68 || x>=246) return false;
+    int row=(y-(MAIN_MENU_TOP-3))/MAIN_MENU_ROW;
+    if(row<0 || row>=MENU_COUNT || !MainMenu[row].active) return false;
+    MainItems.curpos=row;MenuCursorMoved();return true;
+}
 static void MoveGun(int direction)
 {
     do { MainItems.curpos = (MainItems.curpos + direction + MENU_COUNT) % MENU_COUNT; }

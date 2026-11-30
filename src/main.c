@@ -6,6 +6,7 @@
 #include "platform/sdl_audio.h"
 #include "platform/config_file.h"
 #include "platform/android_data.h"
+#include "platform/virtual_input.h"
 #include "engine/ID_SD.h"
 #include "engine/WL_MAIN.h"
 #include "engine/WL_MENU.h"
@@ -29,15 +30,15 @@
 #include <SDL3/SDL_messagebox.h>
 #endif
 
+#ifdef __ANDROID__
 static void ReportFatal(const char *message)
 {
     fputs(message,stderr);fputc('\n',stderr);
-#ifdef __ANDROID__
     /* No CLI on Android: surface the same actionable message in a dialog. */
     if (SDL_Init(SDL_INIT_VIDEO)) (void)SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Wolf3D Revive",message,NULL);
     SDL_Quit();
-#endif
 }
+#endif
 
 static void Usage(const char *name)
 {
@@ -179,8 +180,17 @@ save_path=SDL_GetPrefPath(NULL,GameContext_Identity(&game_ctx)->prefs_id);
     bool scheduled_before=false;double previous_refresh=0.0;unsigned long frame=0;
     while(!VL_PollQuit() && DemoLoopState()!=UI_DONE) {
         /* Background time must never become gameplay time or player input. */
-        if(VL_IsSuspended()) { Audio_SetPaused(true);SDL_Delay(50);continue; }
+        if(VL_IsSuspended()) {
+            Audio_SetPaused(true);
+#ifdef __ANDROID__
+            VirtualInput_Clear();
+#endif
+            SDL_Delay(50);continue;
+        }
         Audio_SetPaused(false);
+#ifdef __ANDROID__
+        VirtualInput_Pump();
+#endif
         if(VL_ConsumeTimingReset()) {
             completed_tick=VL_GetTicks70();next_frame=0;
             scheduled_before=false;previous_refresh=0.0;

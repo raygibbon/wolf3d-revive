@@ -28,6 +28,9 @@ void DrawStripes(int y);
 void DrawWindow(int x, int y, int w, int h, unsigned char color);
 bool DrawMainMenu(void);
 bool SetupControlPanel(uint64_t ticks);
+/* Touch accessibility: map an internal 320x200 coordinate onto the existing
+   main-menu row geometry and select that row. True when an active row was hit. */
+bool WL_MenuSelectRow(int x,int y);
 /* -2: no action; -1: Escape, otherwise original menu item index. */
 int HandleMenu(uint64_t ticks);
 bool DrawNewSelection(const game_definition_t *def, bool episode, unsigned choice);
