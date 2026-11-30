@@ -117,6 +117,25 @@ The seven screenshots are owner-review artifacts for launch, Enter, fire, move/s
 | Interactive SAF re-certification | NOT RUN | Requires owner data selection flow |
 | Release signing/AAB/storefront | NOT RUN | Debug APK only |
 
+## Changed files by revision
+
+Across baseline `34f59bf`..`6e2dd69`, 28 tracked files changed with 1,764
+insertions and 127 deletions. Generated binaries, logs and screenshots are
+ignored and remain outside source control.
+
+| Commit | Changed files |
+| --- | --- |
+| `3c8f53f` R1 | `docs/milestones/PRESENTATION/R1_AUDIT.md` |
+| `5dffbe0` R2 | `src/engine/ID_CA.c`, `ID_VH.c`, `WL_DISPLAY.c`, `WL_MAIN.c`, `WL_UI_CANVAS.c/.h`; `src/platform/config_file.c`, `display_settings.h`, `sdl_video.c/.h`; `tests/config_tests.c`, `test_config.py`, `ui_canvas_tests.c`, `test_ui_canvas.py`; `docs/DOS_STATE_TRANSITIONS.md`, `R2_SHARED_CANVAS.md` |
+| `588eb84` R3 | `src/engine/WL_MENU.c/.h`; `tests/ui_composition_tests.c`, `test_ui_composition.py`; `docs/DOS_STATE_TRANSITIONS.md`, `R3_MENU_COMPOSITION.md` |
+| `71d7189` R4 | `src/engine/WL_MENU.c/.h`; `src/platform/sdl_video.c/.h`, `virtual_input.c`; `tests/android_tests.c`, `display_tests.c`, `test_display.py`; `docs/DOS_STATE_TRANSITIONS.md`, `R4_INTEGRATION.md` |
+| R5 | `docs/milestones/PRESENTATION/R5_VALIDATION.md` |
+
+The source inventory is limited to the shared engine, shared SDL presentation,
+configuration, menu/input and dedicated tests. No Android-only renderer, menu,
+artwork package, font dependency, launcher resource, WL6 asset or save-format
+file was added or modified.
+
 ## Review boundary and next action
 
 - R5 changed only this documentation file. Source, tests, generated transition inventory and package configuration were not modified after `71d7189`.
