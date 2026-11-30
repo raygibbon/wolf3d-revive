@@ -243,3 +243,7 @@ The remaining procedure requires owner review and, for controller gates, support
 - The CART SDL3 diag-source fix is required at commit `3ec716e`; without it, generated Android sources conflict with SDLActivity.
 - Unfinished checks: items 1–9 in the remaining manual acceptance list, controller-connected screenshot and all of A11.
 - Reusable procedures live in [`automation/PLAYBOOK.md`](automation/PLAYBOOK.md); validation discipline is in [`validation/TEST_STRATEGY.md`](validation/TEST_STRATEGY.md).
+
+## Reference-driven Android acceptance supplement
+
+See [Android reference-driven acceptance gates](milestones/ANDROID_REFERENCE_GATES.md) for EC7Wolf-inspired device validation, source references and staged acceptance. Existing milestones and recorded evidence remain authoritative; new gates are OPEN.
