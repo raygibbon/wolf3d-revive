@@ -4,6 +4,7 @@
 #include "config_file.h"
 #include "save_file.h"
 #include "sdl_video.h"
+#include "touch_overlay.h"
 #include "engine/WL_CONTROLS.h"
 #include "engine/WL_DEF.h"
 #include "engine/WL_RENDER.h"
@@ -223,6 +224,21 @@ static void Apply(const record *records,unsigned count)
         }
         if(!VL_DisplaySet(&d)) (void)Error("SDL rejected restored display settings; other preferences loaded");
     }
+    touch_config touch;TouchConfig_Get(&touch);
+    static const char *const modes[]={"automatic","always","hidden"};
+    const record *visibility=Find(records,count,"touch","visibility");
+    if(visibility) {
+        bool found=false;
+        for(unsigned i=0;i<3;++i)
+            if(visibility->type==STRING && !strcmp(visibility->text,modes[i])) { touch.visibility=i;found=true; }
+        if(!found) Warn("touch","visibility");
+    }
+    touch.opacity=Number(Find(records,count,"touch","opacity"),touch.opacity,10,100);
+    touch.size=Number(Find(records,count,"touch","size"),touch.size,50,160);
+    touch.deadzone=Number(Find(records,count,"touch","deadzone"),touch.deadzone,0,85);
+    touch.sensitivity=Number(Find(records,count,"touch","sensitivity"),touch.sensitivity,1,40);
+    touch.invert=Bool(Find(records,count,"touch","invert_horizontal"),touch.invert);
+    (void)TouchConfig_Set(&touch);
 }
 config_result Config_Load(const char *dir)
 {
@@ -266,5 +282,9 @@ bool Config_Save(const char *dir)
     if(!Append(out,&n,"\n[audio]\nmusic_volume = %u\neffects_volume = %u\nmusic_enabled = %s\neffects_enabled = %s\n\n[display]\nfullscreen = %s\ninteger_scaling = %s\nwindow_width = %d\nwindow_height = %d\nrenderer = \"%s\"\nrender_width = %u\nrender_height = %u\n",music,effects,music_on?"true":"false",effects_on?"true":"false",d.fullscreen?"true":"false",d.integer?"true":"false",d.width,d.height,d.high_resolution?"high_resolution":"original",d.render_width,d.render_height)) return Error("Configuration output overflow");
     static const char *const ratios[]={"auto","4:3","16:9","16:10","21:9","32:9"};
     if(!Append(out,&n,"render_auto = %s\nvsync = %s\nfilter = \"%s\"\naspect_ratio = \"%s\"\nsmooth_rendering = %s\n\n[classic]\nview_size = %u\n",d.render_auto?"true":"false",d.vsync?"true":"false",d.linear?"linear":"nearest",ratios[d.aspect<6?d.aspect:0],d.smooth?"true":"false",ViewSize())) return Error("Configuration output overflow");
+    touch_config touch;TouchConfig_Get(&touch);
+    static const char *const modes[]={"automatic","always","hidden"};
+    if(!Append(out,&n,"\n[touch]\nvisibility = \"%s\"\nopacity = %u\nsize = %u\ndeadzone = %u\nsensitivity = %u\ninvert_horizontal = %s\n",
+               modes[touch.visibility<3?touch.visibility:0],touch.opacity,touch.size,touch.deadzone,touch.sensitivity,touch.invert?"true":"false")) return Error("Configuration output overflow");
     return SaveFile_WriteAtomic(path,out,n,true) || Error("Cannot atomically replace configuration; previous file retained");
 }

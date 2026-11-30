@@ -6,7 +6,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <SDL3/SDL.h>
 
+static const char *const required_files[] = {
+    "AUDIOHED.WL6", "AUDIOT.WL6", "GAMEMAPS.WL6", "MAPHEAD.WL6",
+    "VGADICT.WL6", "VGAGRAPH.WL6", "VGAHEAD.WL6", "VSWAP.WL6"
+};
+#define REQUIRED_COUNT (sizeof(required_files) / sizeof(required_files[0]))
 static char private_dir[4096];
 
 static bool CopyText(char *dst, size_t size, const char *src)
@@ -16,14 +22,53 @@ static bool CopyText(char *dst, size_t size, const char *src)
     return written >= 0 && (size_t)written < size;
 }
 
-#ifdef __ANDROID__
-static const char *const required_files[] = {
-    "AUDIOHED.WL6", "AUDIOT.WL6", "GAMEMAPS.WL6", "MAPHEAD.WL6",
-    "VGADICT.WL6", "VGAGRAPH.WL6", "VGAHEAD.WL6", "VSWAP.WL6"
-};
-#define REQUIRED_COUNT (sizeof(required_files) / sizeof(required_files[0]))
+/* Shared validation for the app-private import and headless storage tests. */
+bool AndroidData_ValidateDirectory(const char *directory)
+{
+    if (!directory || !*directory) return false;
+    for (size_t i = 0; i < REQUIRED_COUNT; ++i) {
+        char path[4096];
+        int written = SDL_snprintf(path, sizeof(path), "%s%s", directory, required_files[i]);
+        if (written <= 0 || (size_t)written >= sizeof(path)) return false;
+        SDL_PathInfo info;
+        if (!SDL_GetPathInfo(path, &info) || info.type != SDL_PATHTYPE_FILE || info.size == 0) return false;
+        FILE *file = fopen(path, "rb");
+        if (!file) return false;
+        int first = fgetc(file);
+        (void)fclose(file);
+        if (first == EOF) return false;
+    }
+    return true;
+}
 
-#include <SDL3/SDL.h>
+/* Content URIs encode the document id: content://authority/document/abc%3AAUDIOHED.WL6.
+   Only the final name matters; copies are written under canonical DOS names. */
+void AndroidData_CanonicalName(const char *uri, char name[64])
+{
+    const char *tail = strrchr(uri, '/');
+    tail = tail ? tail + 1 : uri;
+    const char *colon = strrchr(tail, ':');
+    const char *encoded = strstr(tail, "%3A");
+    if (!encoded || (colon && colon > encoded)) encoded = NULL;
+    const char *start = encoded ? encoded + 3 : (colon ? colon + 1 : tail);
+    size_t n = 0;
+    for (const char *p = start; *p && n + 1 < 64; ++p) {
+        unsigned char c = (unsigned char)*p;
+        if (c == '?' || c == '#') break;
+        if (c == '%' && p[1] && p[2]) {
+            char digits[3] = {p[1], p[2], 0};
+            char *end = NULL;
+            long value = strtol(digits, &end, 16);
+            if (end && *end == 0 && value >= 32 && value < 127) { name[n++] = (char)value; p += 2; continue; }
+        }
+        name[n++] = (char)c;
+    }
+    name[n] = 0;
+    for (size_t i = 0; i < n; ++i)
+        if (name[i] >= 'a' && name[i] <= 'z') name[i] = (char)(name[i] - 'a' + 'A');
+}
+
+#ifdef __ANDROID__
 #include <SDL3/SDL_atomic.h>
 #include <SDL3/SDL_dialog.h>
 #include <SDL3/SDL_filesystem.h>
@@ -67,28 +112,6 @@ static bool EnsurePrivateDirectory(char *error, size_t error_size)
     return true;
 }
 
-static bool HasFile(const char *directory, const char *name)
-{
-    char path[4096];
-    int written = SDL_snprintf(path, sizeof(path), "%s%s", directory, name);
-    if (written <= 0 || (size_t)written >= sizeof(path)) return false;
-    SDL_PathInfo info;
-    if (!SDL_GetPathInfo(path, &info) || info.type != SDL_PATHTYPE_FILE || info.size == 0) return false;
-    FILE *file = fopen(path, "rb");
-    if (!file) return false;
-    int first = fgetc(file);
-    (void)fclose(file);
-    return first != EOF;
-}
-
-static bool Complete(const char *directory)
-{
-    if (!directory || !*directory) return false;
-    for (size_t i = 0; i < REQUIRED_COUNT; ++i)
-        if (!HasFile(directory, required_files[i])) return false;
-    return true;
-}
-
 static void SDLCALL DialogCallback(void *userdata, const char *const *filelist, int filter)
 {
     (void)userdata;
@@ -107,33 +130,6 @@ static void SDLCALL DialogCallback(void *userdata, const char *const *filelist, 
         (void)SDL_strlcpy(dialog_error, SDL_GetError(), sizeof(dialog_error));
     }
     SDL_SetAtomicInt(&dialog_done, 1);
-}
-
-/* Content URIs encode the document id: content://authority/document/abc%3AAUDIOHED.WL6.
-   Only the final name matters; copies are written under canonical DOS names. */
-static void CanonicalName(const char *uri, char name[64])
-{
-    const char *tail = strrchr(uri, '/');
-    tail = tail ? tail + 1 : uri;
-    const char *colon = strrchr(tail, ':');
-    const char *encoded = strstr(tail, "%3A");
-    if (!encoded || (colon && colon > encoded)) encoded = NULL;
-    const char *start = encoded ? encoded + 3 : (colon ? colon + 1 : tail);
-    size_t n = 0;
-    for (const char *p = start; *p && n + 1 < 64; ++p) {
-        unsigned char c = (unsigned char)*p;
-        if (c == '?' || c == '#') break;
-        if (c == '%' && p[1] && p[2]) {
-            char digits[3] = {p[1], p[2], 0};
-            char *end = NULL;
-            long value = strtol(digits, &end, 16);
-            if (end && *end == 0 && value >= 32 && value < 127) { name[n++] = (char)value; p += 2; continue; }
-        }
-        name[n++] = (char)c;
-    }
-    name[n] = 0;
-    for (size_t i = 0; i < n; ++i)
-        if (name[i] >= 'a' && name[i] <= 'z') name[i] = (char)(name[i] - 'a' + 'A');
 }
 
 static bool KnownName(const char *name)
@@ -207,7 +203,7 @@ bool AndroidData_Resolve(const char *requested, char *out, size_t out_size,
     if (requested && *requested) return CopyText(out, out_size, requested);
 #ifdef __ANDROID__
     if (!EnsurePrivateDirectory(error, error_size)) return false;
-    if (Complete(private_dir)) return CopyText(out, out_size, private_dir);
+    if (AndroidData_ValidateDirectory(private_dir)) return CopyText(out, out_size, private_dir);
     return Error(error, error_size,
                  "Wolf3D Revive needs your own WL6 game files. Choose all eight WL6 files when prompted.");
 #else
@@ -275,7 +271,7 @@ int AndroidData_PollImport(char *out, size_t out_size, char *error, size_t error
     bool saw_known = false;
     for (unsigned i = 0; i < selected_count; ++i) {
         char name[64];
-        CanonicalName(selected[i], name);
+        AndroidData_CanonicalName(selected[i], name);
         if (!KnownName(name)) continue;
         saw_known = true;
         if (!CopyOne(selected[i], name, error, error_size)) return -1;
@@ -285,7 +281,7 @@ int AndroidData_PollImport(char *out, size_t out_size, char *error, size_t error
             (void)SDL_strlcpy(error, "No WL6 game files were selected. Nothing was imported.", error_size);
         return -1;
     }
-    if (!Complete(private_dir)) {
+    if (!AndroidData_ValidateDirectory(private_dir)) {
         if (error && error_size)
             (void)SDL_strlcpy(error, "The selection was incomplete. Select all eight WL6 files from one folder.", error_size);
         return -1;

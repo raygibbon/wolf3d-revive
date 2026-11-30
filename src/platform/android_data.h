@@ -18,4 +18,8 @@ int AndroidData_PollImport(char *out, size_t out_size, char *error, size_t error
 bool AndroidData_ImportPending(void);
 /* App-private imported data directory, or an empty string when unavailable. */
 const char *AndroidData_PrivateDirectory(void);
+/* Shared validation: all eight non-empty WL6 archives present in one directory. */
+bool AndroidData_ValidateDirectory(const char *directory);
+/* Decode the final document name from an SAF content URI into uppercase DOS. */
+void AndroidData_CanonicalName(const char *uri,char name[64]);
 #endif
