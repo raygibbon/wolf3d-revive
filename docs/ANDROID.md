@@ -7,7 +7,7 @@ Android is one more SDL3 platform, not a separate game edition.
 
 Baseline: `35067a59977205c7864650e7ecfc2ec35bc4051e`
 Branch: `feature/android-port`
-Final revision in this record: `73e964e`
+Final revision in this record: `b7235c9`
 
 ## Scope and boundaries
 
@@ -120,7 +120,7 @@ source control):
 | A6 | Original menus accessible, visuals byte-equivalent | PARTIAL | Menu-row helper and framebuffer-equivalence test PASS; on-device visual comparison NOT RUN |
 | A7 | Background pause, input clear, timing reset | PARTIAL | Headless lifecycle-event test PASS; device lifecycle NOT RUN |
 | A8 | Shared saves/config/preferences | PARTIAL | Shared config round-trip PASS; on-device restart NOT RUN |
-| A9 | Desktop regression | See `full-regression.log` | Compared against A0 baseline; pre-existing failures remain |
+| A9 | Desktop regression | PARTIAL | `full-regression.log`: 246 tests, `FAILED (failures=1, errors=1)`, exit 1 — byte-for-byte the same two pre-existing A0 failures, no new regressions; focused Android/config/controls suites pass |
 | A10 | Debug build and APK contents | PASS | `cart android build debug` exit 0; APK contains no WL6 data |
 | A11 | Release APK/AAB signing and store package | NOT RUN | Signing credentials/keystore not verified or provided |
 | A12 | Focused headless tests | PASS | `tests/test_android.py` and `[touch]` config tests exit 0 |

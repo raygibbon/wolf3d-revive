@@ -87,10 +87,12 @@ proposal because it adds no new game rules. See
 honest gate states.
 
 The implementation revisions A0–A12 are complete on `feature/android-port`
-through `73e964e`. Automated gates pass; every gate that needs a physical
-device, Bluetooth controller, release signing or storefront packaging is
-explicitly `NOT RUN`. Do not upgrade the Android port to a closed milestone on
-the strength of headless and build evidence alone.
+through `b7235c9`. Android-specific automated gates and both builds pass; the
+full desktop suite retains the same two pre-existing A0 baseline failures and
+adds no regressions. Every gate that needs a physical device, Bluetooth
+controller, release signing or storefront packaging is explicitly `NOT RUN`.
+Do not upgrade the Android port to a closed milestone on the strength of
+headless and build evidence alone.
 
 ## Workstream dependencies
 
