@@ -8,8 +8,11 @@
 #include "engine/WL_SAVE.h"
 #include "engine/WL_CONTROLS.h"
 #include "engine/WL_DISPLAY.h"
+#include "engine/WL_UI_CANVAS.h"
 #include "platform/sdl_input.h"
 #include "platform/sdl_video.h"
+#include "platform/touch_overlay.h"
+#include "platform/virtual_input.h"
 #include <SDL3/SDL.h>
 #include <math.h>
 #include <stdio.h>
@@ -242,11 +245,152 @@ static void Transitions(void)
     SDL_RemoveEventWatch(WatchResize,NULL);GameStop();Display_Connect(NULL,NULL);
     puts("All aspects, Auto, menu integer scaling, resize-free transitions, manual resize and fullscreen restoration passed.");
 }
+static void ExpectMenuLogical(int width,int height,bool canvas)
+{
+    int lw=0,lh=0;SDL_RendererLogicalPresentation mode=SDL_LOGICAL_PRESENTATION_DISABLED;
+    CHECK(SDL_GetRenderLogicalPresentation(renderer,&lw,&lh,&mode));
+    CHECK(lw==width && lh==height);
+    CHECK(mode==SDL_LOGICAL_PRESENTATION_LETTERBOX || mode==SDL_LOGICAL_PRESENTATION_INTEGER_SCALE);
+    CHECK(W3R_UiCanvasEnabled()==canvas);
+}
+static void NormalizedForLogical(int logical_x,int logical_y,float *nx,float *ny)
+{
+    float window_x=0.0f,window_y=0.0f;
+    CHECK(SDL_RenderCoordinatesToWindow(renderer,(float)logical_x+0.5f,
+                                        (float)logical_y+0.5f,&window_x,&window_y));
+    int width=0,height=0;CHECK(SDL_GetWindowSize(window,&width,&height));
+    CHECK(width>0 && height>0);
+    *nx=window_x/(float)width;*ny=window_y/(float)height;
+    CHECK(*nx>=0.0f && *nx<=1.0f && *ny>=0.0f && *ny<=1.0f);
+}
+static void TapLegacyPoint(int legacy_x,int legacy_y,int logical_w,int logical_h,
+                           bool enhanced,int expected_row)
+{
+    int logical_x=0,logical_y=0;
+    CHECK(W3R_UiLegacyToLogical(legacy_x,legacy_y,logical_w,logical_h,enhanced,&logical_x,&logical_y));
+    float nx=0.0f,ny=0.0f;NormalizedForLogical(logical_x,logical_y,&nx,&ny);
+    /* Full path: SDL window -> logical -> shared legacy -> menu row, using the
+       same production helper that Android finger taps call. */
+    int width=0,height=0;CHECK(SDL_GetWindowSize(window,&width,&height));
+    TouchOverlay_SetLayout(width,height,0,0,width,height);
+    TouchOverlay_SetMenuMode(true);TouchOverlay_ClearAll();
+    TouchOverlay_FingerDown(501,nx,ny);
+    float tap_x=0.0f,tap_y=0.0f;
+    CHECK(TouchOverlay_ConsumeTap(&tap_x,&tap_y));
+    VL_TestMenuTap(tap_x,tap_y);
+    TouchOverlay_FingerUp(501,false);TouchOverlay_ClearAll();
+    CHECK(MainItems.curpos==expected_row);
+    CHECK(IN_ConsumePress(sc_Enter));
+    IN_ClearKeysDown();
+}
+static void TapOutsideMenu(int logical_w,int logical_h,bool enhanced)
+{
+    MainItems.curpos=viewscores;IN_ClearKeysDown();
+    int logical_x=0,logical_y=0;
+    CHECK(W3R_UiLegacyToLogical(10,100,logical_w,logical_h,enhanced,&logical_x,&logical_y));
+    float nx=0.0f,ny=0.0f;NormalizedForLogical(logical_x,logical_y,&nx,&ny);
+    VL_TestMenuTap(nx,ny);
+    CHECK(MainItems.curpos==viewscores);
+    CHECK(!IN_ConsumePress(sc_Enter) && !IN_ConsumePress(sc_Escape) &&
+          !IN_ConsumePress(sc_LeftArrow));
+}
+static void Interface(void)
+{
+    CHECK(DemoLoopStartup(0,true));Step(11);CHECK(DemoLoopState()==UI_MENU);
+    IN_ClearKeysDown();
+    const wl_main_menu_geometry *geometry=WL_MainMenuGeometry();
+    int target_y=geometry->first_row_y+control*geometry->row_pitch;
+
+    /* Classic presentation and direct taps remain original pixels. */
+    display_settings settings=Settings();CHECK(!settings.enhanced_ui);
+    ExpectMenuLogical(W3R_UI_LEGACY_W,W3R_UI_CORRECTED_H,false);
+    TapLegacyPoint(geometry->text_x,target_y,W3R_UI_LEGACY_W,W3R_UI_CORRECTED_H,false,control);
+    TapOutsideMenu(W3R_UI_LEGACY_W,W3R_UI_CORRECTED_H,false);
+
+    /* Keyboard, mouse, gamepad bridge and Android virtual stick all emit the
+       original menu key stream consumed by the same drawing geometry. */
+    MainItems.curpos=viewscores;Tap(SDL_SCANCODE_DOWN);CHECK(MainItems.curpos==backtodemo);
+    Tap(SDL_SCANCODE_UP);CHECK(MainItems.curpos==viewscores);
+    CT_Reset(CT_MODERN);CT_SetMouse(true);IN_ClearKeysDown();
+    IN_SDLPointerMotion(0,61);CHECK(IN_ConsumePress(sc_DownArrow));
+    IN_SDLMouseButton(SDL_BUTTON_LEFT,true);CHECK(IN_ConsumePress(sc_Enter));
+    IN_SDLMouseButton(SDL_BUTTON_LEFT,false);CT_SetMouse(false);IN_ClearKeysDown();
+    VirtualInput_DispatchUI(UI_MENU,W3R_UI_DOWN,0);
+    CHECK(IN_ConsumePress(sc_DownArrow));IN_ClearKeysDown();
+    touch_config defaults;TouchConfig_Defaults(&defaults);defaults.style=TOUCH_STYLE_MODERN;
+    CHECK(TouchConfig_Set(&defaults));
+    int window_w=0,window_h=0;CHECK(SDL_GetWindowSize(window,&window_w,&window_h));
+    TouchOverlay_SetLayout(window_w,window_h,0,0,window_w,window_h);
+    TouchOverlay_SetMenuMode(true);TouchOverlay_SetControllerCount(0);TouchOverlay_ClearAll();CT_Clear();
+    float mx,my,mr;CHECK(TouchOverlay_ControlBounds(W3R_TOUCH_MOVE,&mx,&my,&mr) && mr>0.0f);
+    TouchOverlay_FingerDown(502,mx/(float)window_w,my/(float)window_h);
+    TouchOverlay_FingerMove(502,mx/(float)window_w,0.50f);
+    TouchOverlay_Pump();
+    unsigned ui=TouchOverlay_ConsumeUI(NULL);
+    CHECK((ui&W3R_UI_UP)!=0 && !(ui&W3R_UI_DOWN));
+    VirtualInput_DispatchUI(UI_MENU,ui,0);
+    CHECK(IN_ConsumePress(sc_UpArrow));
+    TouchOverlay_FingerUp(502,false);TouchOverlay_ClearAll();TouchOverlay_SetMenuMode(false);
+    CHECK(TouchConfig_Set(&defaults));
+
+    /* Enhanced UI is a distinct 640x400 canvas presented as corrected 640x480. */
+    CHECK(VL_DisplayGet(&settings));settings.enhanced_ui=true;
+    uint64_t uploads=VL_TestUICanvasUploads();Set(settings);Pump();
+    CHECK(VL_TestUICanvasUploads()>uploads);
+    ExpectMenuLogical(W3R_UI_PRESENT_4X3_W,W3R_UI_PRESENT_4X3_H,true);
+    TapLegacyPoint(geometry->text_x,target_y,W3R_UI_PRESENT_4X3_W,W3R_UI_PRESENT_4X3_H,true,control);
+    TapOutsideMenu(W3R_UI_PRESENT_4X3_W,W3R_UI_PRESENT_4X3_H,true);
+    Resize(1280,720);Pump();
+    ExpectMenuLogical(W3R_UI_PRESENT_4X3_W,W3R_UI_PRESENT_4X3_H,true);
+    TapLegacyPoint(geometry->text_x,target_y,W3R_UI_PRESENT_4X3_W,W3R_UI_PRESENT_4X3_H,true,control);
+
+    /* Renderer reset recreates the UI texture and restores logical state. */
+    uploads=VL_TestUICanvasUploads();
+    SDL_Event reset={0};reset.type=SDL_EVENT_RENDER_DEVICE_RESET;
+    CHECK(SDL_PushEvent(&reset));CHECK(!VL_PollQuit());Pump();
+    CHECK(VL_TestUICanvasUploads()>uploads);
+    ExpectMenuLogical(W3R_UI_PRESENT_4X3_W,W3R_UI_PRESENT_4X3_H,true);
+
+    /* Enhanced interface never selects the world target: menus keep 640x480,
+       gameplay uses each independent render mode, then menus return. */
+    static const unsigned targets[][2]={{640,480},{1280,720},{1920,1080}};
+    for(unsigned i=0;i<sizeof(targets)/sizeof(targets[0]);++i) {
+        CHECK(VL_DisplayGet(&settings));
+        settings.high_resolution=true;settings.render_width=targets[i][0];
+        settings.render_height=targets[i][1];settings.aspect=i+1;Set(settings);Pump();
+        settings=Settings();
+        CHECK(settings.high_resolution && settings.enhanced_ui);
+        CHECK(settings.render_width==targets[i][0] && settings.render_height==targets[i][1]);
+        ExpectMenuLogical(W3R_UI_PRESENT_4X3_W,W3R_UI_PRESENT_4X3_H,true);
+        CHECK(DemoLoopStartGame(ticks));Step(11);Pump();
+        CHECK(!W3R_UiCanvasEnabled());
+        /* World presentation is aspect-fitted: 1920x1080 displayed as 16:10,
+           for example, has a 1728x1080 logical scene but a 1920x1080 target. */
+        Canvas(true,settings.aspect);
+        Tap(SDL_SCANCODE_ESCAPE);Step(21);Pump();
+        CHECK(DemoLoopState()==UI_MENU);
+        ExpectMenuLogical(W3R_UI_PRESENT_4X3_W,W3R_UI_PRESENT_4X3_H,true);
+    }
+
+    /* A presentation failure rolls the interface setting back with the rest. */
+    CHECK(VL_DisplayGet(&settings));settings.enhanced_ui=false;
+    VL_TestDisplayFailure(2);CHECK(!VL_DisplaySet(&settings));
+    CHECK(Settings().enhanced_ui);
+    settings=Settings();settings.enhanced_ui=false;Set(settings);Pump();
+    ExpectMenuLogical(W3R_UI_LEGACY_W,W3R_UI_CORRECTED_H,false);
+    TapLegacyPoint(geometry->text_x,target_y,W3R_UI_LEGACY_W,W3R_UI_CORRECTED_H,false,control);
+    Display_Connect(NULL,NULL);
+    puts("Interface switching, shared input convergence, direct taps, renderer reset and world independence passed.");
+}
 int main(int argc,char **argv)
 {
     CHECK(argc==4);MM_Startup();CHECK(VL_Startup());
     int n;SDL_Window **windows=SDL_GetWindows(&n);CHECK(windows && n==1);window=windows[0];SDL_free(windows);renderer=SDL_GetRenderer(window);CHECK(renderer);
     if(!strcmp(argv[3],"geometry")) Geometry();
-    else { CHECK(CA_Startup(argv[1]));CHECK(VL_SetPalette(gamepal,768));CHECK(Save_SetDirectory(argv[2]));if(!strcmp(argv[3],"transitions")) Transitions();else Game();GameStop();CA_Shutdown(); }
+    else { CHECK(CA_Startup(argv[1]));CHECK(VL_SetPalette(gamepal,768));CHECK(Save_SetDirectory(argv[2]));
+        if(!strcmp(argv[3],"transitions")) Transitions();
+        else if(!strcmp(argv[3],"interface")) Interface();
+        else Game();
+        GameStop();CA_Shutdown(); }
     VL_Shutdown();MM_Shutdown();CHECK(!MM_TotalBytes());return 0;
 }

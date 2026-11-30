@@ -159,6 +159,23 @@ static bool MenuLikeState(void)
     ui_state state=DemoLoopState();
     return state!=UI_GAME && state!=UI_DEMO && state!=UI_DONE;
 }
+#if defined(__ANDROID__) || defined(WOLF3D_DISPLAY_TEST)
+/* The physical window -> logical step belongs to SDL; the shared transform
+   owns logical -> original framebuffer. Both Classic 320x240 and Enhanced
+   640x480 menus therefore end at the same authoritative menu geometry. */
+static void DispatchMenuTap(float nx,float ny)
+{
+    int ww=0,wh=0;float x=0.0f,y=0.0f;
+    if(!window || !SDL_GetWindowSize(window,&ww,&wh) || ww<1 || wh<1 ||
+       !SDL_RenderCoordinatesFromWindow(renderer,(float)ww*nx,(float)wh*ny,&x,&y)) return;
+    int lw=applied_w,lh=applied_h;
+    SDL_RendererLogicalPresentation mode=applied_mode;
+    if(lw<1 || lh<1 || !SDL_GetRenderLogicalPresentation(renderer,&lw,&lh,&mode)) return;
+    int legacy_x=0,legacy_y=0;
+    if(!W3R_UiLogicalToLegacy((int)x,(int)y,lw,lh,enhanced_ui&&MenuLikeState(),&legacy_x,&legacy_y)) return;
+    VirtualInput_HandleTap(legacy_x,legacy_y);
+}
+#endif
 #ifdef __ANDROID__
 /* Finger positions and SDL_RenderCoordinatesFromWindow both use window
    coordinates, so the safe area is applied in that same space. */
@@ -203,19 +220,11 @@ static void ConsumeMenuTap(void)
 {
     float nx=0.0f,ny=0.0f;
     if(!TouchOverlay_ConsumeTap(&nx,&ny)) return;
-    int ww=0,wh=0;float x=0.0f,y=0.0f;
-    if(!window || !SDL_GetWindowSize(window,&ww,&wh) || ww<1 || wh<1 ||
-       !SDL_RenderCoordinatesFromWindow(renderer,(float)ww*nx,(float)wh*ny,&x,&y)) return;
-    int lw=applied_w,lh=applied_h;
-    SDL_RendererLogicalPresentation mode=applied_mode;
-    if(lw<1 || lh<1 || !SDL_GetRenderLogicalPresentation(renderer,&lw,&lh,&mode)) return;
-    /* SDL owns the physical window -> logical step. The shared transform owns
-       logical -> original framebuffer, for both Classic 320x240 and Enhanced
-       640x480 presented canvases. */
-    int legacy_x=0,legacy_y=0;
-    if(!W3R_UiLogicalToLegacy((int)x,(int)y,lw,lh,enhanced_ui&&MenuLikeState(),&legacy_x,&legacy_y)) return;
-    VirtualInput_HandleTap(legacy_x,legacy_y);
+    DispatchMenuTap(nx,ny);
 }
+#endif
+#ifdef WOLF3D_DISPLAY_TEST
+void VL_TestMenuTap(float nx,float ny) { DispatchMenuTap(nx,ny); }
 #endif
 static bool Fullscreen(void) { return window && (SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN)!=0; }
 static bool DisplayError(void)

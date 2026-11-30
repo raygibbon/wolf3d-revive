@@ -82,8 +82,12 @@ void VirtualInput_DispatchTap(ui_state state,int x,int y)
        taps select an active main-menu row; other menu rows use the original
        navigation edges, with centre = confirm and far-left = back. */
     if(Confirmation(state)) { if(x<160) Back(state);else Confirm(state);return; }
-    if(state==UI_MENU && WL_MenuSelectRow(x,y)) { Confirm(state);return; }
+    /* The main menu's row cells are the only selectable targets. A miss must
+       not fall through to the generic navigation bands: an outside tap would
+       otherwise act on arbitrary menu content. */
+    if(state==UI_MENU) { if(WL_MenuSelectRow(x,y)) Confirm(state);return; }
     if(Gameplay(state) || state==UI_DONE) return;
+    if(!WL_MenuContentContains((int)state,x,y)) return;
     if(x<48) Back(state);
     else if(y<40) Pulse(sc_UpArrow);
     else if(y>160) Pulse(sc_DownArrow);

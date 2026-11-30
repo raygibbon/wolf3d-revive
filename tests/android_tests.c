@@ -931,6 +931,50 @@ static void UIContext(void)
     IN_ClearKeysDown();
     VirtualInput_DispatchTap(UI_GAME,100,100);CHECK(!IN_AnyPressed());
 
+    /* Direct taps are bounded by the same geometry that draws the menus. A
+       miss on the main menu cannot fall through to generic navigation bands. */
+    wl_ui_rect rect={0};
+    CHECK(WL_MenuContentRect(UI_MENU,&rect));
+    CHECK(rect.x==68 && rect.y==32 && rect.width==178 && rect.height==150);
+    CHECK(WL_MenuContentContains(UI_MENU,100,35+control*12));
+    CHECK(!WL_MenuContentContains(UI_MENU,10,100));
+    CHECK(!WL_MenuContentContains(UI_MENU,100,200));
+    IN_ClearKeysDown();MainItems.curpos=viewscores;
+    VirtualInput_DispatchTap(UI_MENU,10,100);
+    CHECK(MainItems.curpos==viewscores && !IN_ConsumePress(sc_Enter) && !IN_ConsumePress(sc_Escape));
+    VirtualInput_DispatchTap(UI_MENU,100,200);
+    CHECK(MainItems.curpos==viewscores && !IN_ConsumePress(sc_Enter) && !IN_ConsumePress(sc_Escape));
+    CHECK(WL_MenuContentRect(UI_CONTROLS,&rect));
+    CHECK(rect.x==10 && rect.y==50 && rect.width==300 && rect.height==124);
+    CHECK(!WL_MenuContentContains(UI_CONTROLS,100,40));
+    CHECK(WL_MenuContentRect(UI_DISPLAY,&rect));
+    CHECK(rect.x==20 && rect.y==34 && rect.width==280 && rect.height==144);
+    IN_ClearKeysDown();
+    VirtualInput_DispatchTap(UI_DISPLAY,10,10);
+    CHECK(!IN_ConsumePress(sc_Enter) && !IN_ConsumePress(sc_Escape) && !IN_ConsumePress(sc_LeftArrow));
+    IN_ClearKeysDown();
+
+    /* Gamepad and Android virtual-joystick UI edges converge on the original
+       menu key stream; keyboard, mouse and direct taps use that stream too. */
+    VirtualInput_DispatchUI(UI_MENU,W3R_UI_DOWN,0);
+    CHECK(IN_ConsumePress(sc_DownArrow) && !IN_ConsumePress(sc_UpArrow));
+    IN_ClearKeysDown();
+    touch_config defaults=DefaultTouch();
+    defaults.style=TOUCH_STYLE_MODERN;
+    CHECK(TouchConfig_Set(&defaults));
+    TouchOverlay_SetLayout(960,720,0,0,960,720);TouchOverlay_SetMenuMode(true);
+    TouchOverlay_SetControllerCount(0);TouchOverlay_ClearAll();CT_Clear();
+    float mx,my,mr;CHECK(TouchOverlay_ControlBounds(W3R_TOUCH_MOVE,&mx,&my,&mr) && mr>0.0f);
+    TouchOverlay_FingerDown(91,mx/960.0f,my/720.0f);
+    TouchOverlay_FingerMove(91,mx/960.0f,0.50f);
+    TouchOverlay_Pump();
+    unsigned ui=TouchOverlay_ConsumeUI(NULL);
+    CHECK((ui&W3R_UI_UP)!=0 && !(ui&W3R_UI_DOWN));
+    VirtualInput_DispatchUI(UI_MENU,ui,0);
+    CHECK(IN_ConsumePress(sc_UpArrow) && !IN_ConsumePress(sc_DownArrow));
+    TouchOverlay_FingerUp(91,false);TouchOverlay_ClearAll();
+    TouchOverlay_SetMenuMode(false);CHECK(TouchConfig_Set(&defaults));
+
     /* The original controls menu can cycle overlay visibility and persists it. */
     touch_config config;TouchConfig_Get(&config);
     config.visibility=TOUCH_VISIBILITY_AUTOMATIC;CHECK(TouchConfig_Set(&config));

@@ -40,3 +40,4 @@ class DisplayTests(unittest.TestCase):
 
     def test_aspect_transitions(self): self.run_display('transitions')
     def test_owned_aspect_transitions(self): self.run_display('transitions', owned=True)
+    def test_interface_and_shared_input(self): self.run_display('interface')

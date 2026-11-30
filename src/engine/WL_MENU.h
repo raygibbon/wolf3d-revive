@@ -30,6 +30,10 @@ extern CP_itemtype MainMenu[MENU_COUNT];
 const wl_main_menu_geometry *WL_MainMenuGeometry(void);
 bool WL_MainMenuRowRect(int row, wl_ui_rect *rect);
 bool WL_MainMenuHitTest(int x, int y, int *row);
+/* Authoritative 320x200 content bounds for direct UI taps. These mirror the
+   windows drawn by each menu page; points outside them are not menu actions. */
+bool WL_MenuContentRect(int state, wl_ui_rect *rect);
+bool WL_MenuContentContains(int state, int x, int y);
 int MenuCursorPicture(void);
 int MenuNavigation(void); /* Up/down edges and original 20-tick held repeat. */
 void MenuCursorMoved(void);

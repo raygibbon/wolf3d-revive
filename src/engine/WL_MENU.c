@@ -43,6 +43,29 @@ bool WL_MainMenuHitTest(int x, int y, int *row)
     *row = candidate;
     return true;
 }
+bool WL_MenuContentRect(int state, wl_ui_rect *rect)
+{
+    if (!rect) return false;
+    switch ((ui_state)state) {
+    case UI_MENU: *rect = WL_MainMenuGeometry()->window; return true;
+    case UI_EPISODE: *rect = (wl_ui_rect){6,19,308,162}; return true;
+    case UI_DIFFICULTY: *rect = (wl_ui_rect){45,90,225,67}; return true;
+    case UI_SOUND: *rect = (wl_ui_rect){40,17,250,162}; return true;
+    case UI_CONTROLS: *rect = (wl_ui_rect){10,50,300,124}; return true;
+    case UI_DISPLAY: *rect = (wl_ui_rect){20,34,280,144}; return true;
+    case UI_VIEW: *rect = (wl_ui_rect){0,160,320,40}; return true;
+    case UI_SAVE:
+    case UI_LOAD: *rect = (wl_ui_rect){75,50,175,88}; return true;
+    case UI_JUKEBOX: *rect = (wl_ui_rect){22,64,280,91}; return true;
+    default: return false;
+    }
+}
+bool WL_MenuContentContains(int state, int x, int y)
+{
+    wl_ui_rect rect;
+    if (!WL_MenuContentRect(state,&rect)) return false;
+    return x>=rect.x && y>=rect.y && x<rect.x+rect.width && y<rect.y+rect.height;
+}
 CP_iteminfo MainItems = {76, MAIN_MENU_TOP, MENU_COUNT, viewscores, 24};
 CP_itemtype MainMenu[MENU_COUNT] = {
     {0,"New Game"}, {0,"New Level"}, {0,"Load Level"}, {0,"Save Level"},

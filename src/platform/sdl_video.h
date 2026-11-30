@@ -23,6 +23,9 @@ void VL_TestExpireDisplayRequest(void);
 void VL_TestAppliedPresentation(int *width,int *height,int *mode);
 void VL_TestUICanvasEnabled(bool enabled);
 uint64_t VL_TestUICanvasUploads(void);
+/* Exercise the production touch-normalised menu tap path on the host. The
+   Android finger path and this hook call the same conversion function. */
+void VL_TestMenuTap(float normalized_x, float normalized_y);
 #endif
 uint64_t VL_GetTicks70(void);
 /* Android lifecycle: true between background and foreground events. */
