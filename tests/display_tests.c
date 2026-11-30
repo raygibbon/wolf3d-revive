@@ -9,6 +9,7 @@
 #include "engine/WL_CONTROLS.h"
 #include "engine/WL_DISPLAY.h"
 #include "engine/WL_UI_CANVAS.h"
+#include "engine/WL_UI_PRESENT.h"
 #include "platform/sdl_input.h"
 #include "platform/sdl_video.h"
 #include "platform/touch_overlay.h"
@@ -267,9 +268,22 @@ static void TapLegacyPoint(int legacy_x,int legacy_y,int logical_w,int logical_h
                            bool enhanced,int expected_row)
 {
     int logical_x=0,logical_y=0;
-    CHECK(W3R_UiLegacyToLogical(legacy_x,legacy_y,logical_w,logical_h,enhanced,&logical_x,&logical_y));
+    if(enhanced) {
+        /* Native design coordinates are the authoritative menu geometry. The
+           legacy point only identifies the row; it is not doubled into place. */
+        const wl_main_menu_geometry *legacy=WL_MainMenuGeometry();
+        const wl_main_menu_geometry *design=WL_MainMenuDesignGeometry();
+        int row=(legacy_y-legacy->first_row_y)/legacy->row_pitch;
+        int design_y=design->first_row_y+row*design->row_pitch+design->row_pitch/2;
+        int design_x=design->text_x+(legacy_x-legacy->text_x)*2;
+        CHECK(W3R_UiDesignToLogical(design_x,design_y,logical_w,logical_h,
+                                    &logical_x,&logical_y));
+    } else {
+        CHECK(W3R_UiLegacyToLogical(legacy_x,legacy_y,logical_w,logical_h,false,
+                                    &logical_x,&logical_y));
+    }
     float nx=0.0f,ny=0.0f;NormalizedForLogical(logical_x,logical_y,&nx,&ny);
-    /* Full path: SDL window -> logical -> shared legacy -> menu row, using the
+    /* Full path: SDL window -> logical -> design/legacy -> menu row, using the
        same production helper that Android finger taps call. */
     int width=0,height=0;CHECK(SDL_GetWindowSize(window,&width,&height));
     TouchOverlay_SetLayout(width,height,0,0,width,height);

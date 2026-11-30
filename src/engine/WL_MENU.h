@@ -17,14 +17,8 @@ enum { newgame, newlevel, loadlevel, savelevel, soundmenu, control, loadgame,
     savegame, changeview, viewscores, backtodemo, quit, MENU_COUNT };
 typedef struct { int x, y, amount, curpos, indent; } CP_iteminfo;
 typedef struct { int active; const char *string; } CP_itemtype;
-/* One authoritative 320x200 layout for main-menu drawing and hit-testing.
-   The Enhanced canvas derives its design-space cells from these legacy
-   coordinates; no second menu layout is added. */
-typedef struct {
-    wl_ui_rect window;
-    int text_x, cursor_x;
-    int first_row_y, row_pitch, rows;
-} wl_main_menu_geometry;
+/* One authoritative 320x200 layout for Classic main-menu drawing and
+   hit-testing. Enhanced owns an independent geometry instance. */
 extern CP_iteminfo MainItems;
 extern CP_itemtype MainMenu[MENU_COUNT];
 const wl_main_menu_geometry *WL_MainMenuGeometry(void);

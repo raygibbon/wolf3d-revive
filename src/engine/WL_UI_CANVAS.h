@@ -20,6 +20,13 @@ enum {
 };
 
 typedef struct { int x, y, width, height; } wl_ui_rect;
+/* Shared menu geometry shape. Classic and Enhanced each own one instance; both
+   drawing and hit-testing consume the same struct in their coordinate space. */
+typedef struct {
+    wl_ui_rect window;
+    int text_x, cursor_x;
+    int first_row_y, row_pitch, rows;
+} wl_main_menu_geometry;
 
 /* Canvas lifecycle. Enabling is idempotent. EnsureBase lazily copies the
    current classic framebuffer with nearest-neighbour doubling before the first

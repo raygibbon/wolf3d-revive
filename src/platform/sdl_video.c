@@ -16,6 +16,7 @@
 #include "engine/WL_DEMO.h"
 #include "engine/WL_PROFILE.h"
 #include "engine/WL_UI_CANVAS.h"
+#include "engine/WL_UI_PRESENT.h"
 #include "engine/game_identity.h"
 #include "engine/game_context.h"
 #include <stdlib.h>
@@ -171,8 +172,13 @@ static void DispatchMenuTap(float nx,float ny)
     int lw=applied_w,lh=applied_h;
     SDL_RendererLogicalPresentation mode=applied_mode;
     if(lw<1 || lh<1 || !SDL_GetRenderLogicalPresentation(renderer,&lw,&lh,&mode)) return;
+    if(enhanced_ui && MenuLikeState()) {
+        int design_x=0,design_y=0;
+        if(!W3R_UiLogicalToDesign((int)x,(int)y,lw,lh,&design_x,&design_y)) return;
+        VirtualInput_HandleDesignTap(design_x,design_y);return;
+    }
     int legacy_x=0,legacy_y=0;
-    if(!W3R_UiLogicalToLegacy((int)x,(int)y,lw,lh,enhanced_ui&&MenuLikeState(),&legacy_x,&legacy_y)) return;
+    if(!W3R_UiLogicalToLegacy((int)x,(int)y,lw,lh,false,&legacy_x,&legacy_y)) return;
     VirtualInput_HandleTap(legacy_x,legacy_y);
 }
 #endif
@@ -455,7 +461,7 @@ bool VL_StartupWithContext(const game_context_t *ctx)
                                    SDL_TEXTUREACCESS_STREAMING,
                                    W3R_UI_DESIGN_W, W3R_UI_DESIGN_H);
     if (!ui_texture || !SDL_SetTextureScaleMode(ui_texture, SDL_SCALEMODE_NEAREST) ||
-        !ApplyPresentation()) goto failed;
+        !SDL_SetTextureBlendMode(ui_texture, SDL_BLENDMODE_BLEND) || !ApplyPresentation()) goto failed;
     /* Editor bridge is inert on desktop because the extra menu rows are
        compiled out; registering it here keeps the engine SDL-independent. */
     TouchOverlay_ConnectEditor();
@@ -517,9 +523,9 @@ static bool VL_DrawScreen(void)
     if (!renderer || !texture) return false;
     bool changed=!uploaded || memcmp(last_frame,framebuffer,VL_PIXELS) || memcmp(last_palette,palette,768);
     bool world=WorldPresentation();
-    bool ui_canvas=enhanced_ui && !world && MenuLikeState();
+    bool ui_canvas=enhanced_ui && MenuLikeState();
     W3R_UiCanvasSetEnabled(ui_canvas);
-    if(ui_canvas && !W3R_UiCanvasEnsureBase(framebuffer)) return false;
+    if(ui_canvas && !WL_UiPresentEnhanced()) return false;
     if(high_resolution && world) {
         unsigned tw=render_width,th=render_height;
         if(!RenderSize(render_auto,&tw,&th)) { (void)DisplayError();tw=high.target.width;th=high.target.height; }
@@ -675,7 +681,8 @@ static void ResetRenderTargets(void)
         if(!texture) (void)DisplayError();
         ui_texture=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STREAMING,
                                      W3R_UI_DESIGN_W,W3R_UI_DESIGN_H);
-        if(!ui_texture || !SDL_SetTextureScaleMode(ui_texture,linear?SDL_SCALEMODE_LINEAR:SDL_SCALEMODE_NEAREST)) (void)DisplayError();
+        if(!ui_texture || !SDL_SetTextureScaleMode(ui_texture,linear?SDL_SCALEMODE_LINEAR:SDL_SCALEMODE_NEAREST) ||
+           !SDL_SetTextureBlendMode(ui_texture,SDL_BLENDMODE_BLEND)) (void)DisplayError();
     }
 }
 

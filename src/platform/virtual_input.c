@@ -9,6 +9,7 @@
 #include "engine/ID_IN.h"
 #include "engine/WL_CONTROLS.h"
 #include "engine/WL_MENU.h"
+#include "engine/WL_UI_PRESENT.h"
 #include <string.h>
 
 static void Pulse(unsigned scan)
@@ -98,6 +99,19 @@ void VirtualInput_DispatchTap(ui_state state,int x,int y)
 void VirtualInput_HandleTap(int x,int y)
 {
     VirtualInput_DispatchTap(DemoLoopState(),x,y);
+}
+void VirtualInput_DispatchTapDesign(ui_state state,int x,int y)
+{
+    /* E2: native Enhanced menu taps own the main-menu geometry. Other pages
+       are added to the same dispatcher by the next revision. */
+    if(state==UI_MENU) {
+        if(WL_MenuSelectRowDesign(x,y)) Confirm(state);
+        return;
+    }
+}
+void VirtualInput_HandleDesignTap(int x,int y)
+{
+    VirtualInput_DispatchTapDesign(DemoLoopState(),x,y);
 }
 void VirtualInput_Clear(void)
 {
