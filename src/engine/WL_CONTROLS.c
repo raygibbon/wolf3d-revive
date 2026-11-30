@@ -15,9 +15,39 @@ static unsigned bindings[CT_ACTIONS][2]={
 static bool keys[CT_KEYS],pressed[CT_KEYS],buttons[4],clicks[4],mouse,invert;
 static unsigned sensitivity=10,nextkey;
 static double motion;
-void CT_Clear(void) { memset(keys,0,sizeof(keys));memset(buttons,0,sizeof(buttons));motion=0;CT_EndTic(); }
+static ct_virtual_state virtual_state[2];
+static bool virtual_pressed[CT_ACTIONS];
+static bool VirtualAxis(float value,float deadzone,bool positive)
+{
+    /* A cleared source has no deadzone and must never activate an action;
+       active touch/pad sources always supply a positive threshold. The sign
+       must be tested here: negating the axis would not invert this compare. */
+    if(!(deadzone>0.0f)) return false;
+    return positive ? value>=deadzone : value<= -deadzone;
+}
+void CT_VirtualSet(unsigned source,const ct_virtual_state *state)
+{
+    if(source>=2 || !state) return;
+    virtual_state[source]=*state;
+    if(!(virtual_state[source].deadzone>=0.0f && virtual_state[source].deadzone<0.95f))
+        virtual_state[source].deadzone=CT_VDEADZONE;
+}
+void CT_VirtualClear(unsigned source)
+{ if(source<2) memset(&virtual_state[source],0,sizeof(virtual_state[source])); }
+void CT_VirtualAction(ct_action action)
+{ if((unsigned)action<CT_ACTIONS) virtual_pressed[action]=true; }
+void CT_Clear(void)
+{
+    memset(keys,0,sizeof(keys));memset(buttons,0,sizeof(buttons));motion=0;
+    memset(virtual_state,0,sizeof(virtual_state));CT_EndTic();
+}
 void CT_ClearMouseButtons(void) { memset(buttons,0,sizeof(buttons));memset(clicks,0,sizeof(clicks)); }
-void CT_EndTic(void) { memset(pressed,0,sizeof(pressed));memset(clicks,0,sizeof(clicks));nextkey=0; }
+void CT_EndTic(void)
+{
+    memset(pressed,0,sizeof(pressed));memset(clicks,0,sizeof(clicks));
+    memset(virtual_pressed,0,sizeof(virtual_pressed));nextkey=0;
+    for(unsigned i=0;i<2;++i) virtual_state[i].turn=0;
+}
 void CT_DefaultProfile(ct_preset value,ct_profile *profile)
 {
     static const unsigned classic[CT_ACTIONS][2]={
@@ -116,13 +146,31 @@ void CT_MouseMotion(double x)
     if(motion>7200) motion=7200;
     if(motion< -7200) motion=-7200;
 }
-int CT_MouseTurn(void) { int value=(int)motion;motion-=value;return value; }
+int CT_MouseTurn(void)
+{
+    int value=(int)motion;motion-=value;
+    for(unsigned i=0;i<2;++i) { value+=virtual_state[i].turn;virtual_state[i].turn=0; }
+    if(value>8192) value=8192;
+    if(value< -8192) value= -8192;
+    return value;
+}
 bool CT_Down(ct_action action)
 {
     if((unsigned)action>=CT_ACTIONS) return false;
     for(unsigned slot=0;slot<2;++slot) { unsigned key=bindings[action][slot];if(key && (keys[key] || pressed[key])) return true; }
     unsigned button=action==CT_FIRE?1U:action==CT_USE?3U:0U;
-    return mouse && button && (buttons[button] || clicks[button]);
+    if(mouse && button && (buttons[button] || clicks[button])) return true;
+    for(unsigned i=0;i<2;++i) {
+        const ct_virtual_state *v=&virtual_state[i];
+        if(action==CT_FIRE && (v->buttons&CT_VFIRE)) return true;
+        if(action==CT_USE && (v->buttons&CT_VUSE)) return true;
+        if(action==CT_RUN && (v->buttons&CT_VRUN)) return true;
+        if(action==CT_FORWARD && VirtualAxis(v->move_y,v->deadzone,true)) return true;
+        if(action==CT_BACK && VirtualAxis(v->move_y,v->deadzone,false)) return true;
+        if(action==CT_STRAFE_RIGHT && VirtualAxis(v->move_x,v->deadzone,true)) return true;
+        if(action==CT_STRAFE_LEFT && VirtualAxis(v->move_x,v->deadzone,false)) return true;
+    }
+    return false;
 }
 bool CT_Pressed(ct_action action)
 {
@@ -131,6 +179,7 @@ bool CT_Pressed(ct_action action)
     for(unsigned slot=0;slot<2;++slot) { unsigned key=bindings[action][slot];if(key && pressed[key]) { result=true;pressed[key]=false; } }
     unsigned button=action==CT_USE?3U:action==CT_FIRE?1U:0U;
     if(mouse && button && clicks[button]) { result=true;clicks[button]=false; }
+    if(virtual_pressed[action]) { result=true;virtual_pressed[action]=false; }
     return result;
 }
 unsigned CT_Binding(ct_action action,unsigned slot) { return (unsigned)action<CT_ACTIONS && slot<2?bindings[action][slot]:0; }

@@ -8,6 +8,22 @@
 typedef enum { CT_CLASSIC,CT_MODERN } ct_preset;
 typedef enum { CT_FORWARD,CT_BACK,CT_LEFT,CT_RIGHT,CT_STRAFE_LEFT,CT_STRAFE_RIGHT,
     CT_RUN,CT_ALT,CT_FIRE,CT_USE,CT_WEAPON1,CT_WEAPON2,CT_WEAPON3,CT_WEAPON4,CT_MENU,CT_ACTIONS } ct_action;
+/* Minimal virtual input state shared by touch and gamepad devices. It feeds
+   the same actions as physical keys; gameplay logic never learns the source. */
+#define CT_VFIRE 1u
+#define CT_VUSE 2u
+#define CT_VRUN 4u
+#define CT_VDEADZONE 0.35f
+typedef struct {
+    float move_x,move_y; /* forward is +move_y, strafe right is +move_x */
+    float deadzone;
+    int turn;            /* relative turn counts, consumed once per tic */
+    unsigned buttons;    /* CT_V* bitmask */
+} ct_virtual_state;
+/* Source 0 is touch, source 1 is gamepad; each owns independent state. */
+void CT_VirtualSet(unsigned source,const ct_virtual_state *state);
+void CT_VirtualClear(unsigned source);
+void CT_VirtualAction(ct_action action); /* one-shot weapon/menu edge */
 typedef struct {
     unsigned binding[CT_ACTIONS][2];
     bool mouse,invert;
