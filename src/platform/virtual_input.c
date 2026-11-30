@@ -102,12 +102,21 @@ void VirtualInput_HandleTap(int x,int y)
 }
 void VirtualInput_DispatchTapDesign(ui_state state,int x,int y)
 {
-    /* E2: native Enhanced menu taps own the main-menu geometry. Other pages
-       are added to the same dispatcher by the next revision. */
+    if(Confirmation(state)) { if(x<W3R_UI_DESIGN_W/2) Back(state);else Confirm(state);return; }
     if(state==UI_MENU) {
         if(WL_MenuSelectRowDesign(x,y)) Confirm(state);
         return;
     }
+    if(Gameplay(state) || state==UI_DONE) return;
+    int legacy_x=0,legacy_y=0;
+    if(!WL_MenuDesignToLegacy((int)state,x,y,&legacy_x,&legacy_y)) return;
+    /* The shared navigation bands operate in the panel's legacy coordinates. */
+    if(legacy_x<48) Back(state);
+    else if(legacy_y<40) Pulse(sc_UpArrow);
+    else if(legacy_y>160) Pulse(sc_DownArrow);
+    else if(legacy_x<96) Pulse(sc_LeftArrow);
+    else if(legacy_x>224) Pulse(sc_RightArrow);
+    else Confirm(state);
 }
 void VirtualInput_HandleDesignTap(int x,int y)
 {

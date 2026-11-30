@@ -87,6 +87,14 @@ static void DesignGeometry(void)
     CHECK(!WL_MainMenuDesignHitTest(geometry->text_x,footer->y,&detected));
     CHECK(!WL_MenuSelectRowDesign(geometry->window.x-1,geometry->first_row_y));
     CHECK(MainItems.curpos==control);
+    wl_ui_rect panel={0};
+    CHECK(WL_MenuDesignContentRect(UI_SOUND,&panel));
+    CHECK(header->y+header->height<panel.y);
+    CHECK(panel.y+panel.height<footer->y);
+    int legacy_x=0,legacy_y=0;
+    CHECK(WL_MenuDesignToLegacy(UI_SOUND,200,160,&legacy_x,&legacy_y));
+    CHECK(legacy_x==40 && legacy_y==10);
+    CHECK(!WL_MenuDesignToLegacy(UI_SOUND,0,0,&legacy_x,&legacy_y));
 }
 
 static void Geometry(void)

@@ -41,6 +41,34 @@ bool WL_MainMenuDesignHitTest(int x,int y,int *row)
     if(candidate<0 || candidate>=g->rows) return false;
     *row=candidate;return true;
 }
+bool WL_MenuDesignContentRect(int state,wl_ui_rect *rect)
+{
+    if(!rect) return false;
+    if((ui_state)state==UI_MENU) { *rect=WL_MainMenuDesignGeometry()->window;return true; }
+    if((ui_state)state==UI_DONE || (ui_state)state==UI_GAME) return false;
+    *rect=page_panel;return true;
+}
+bool WL_MenuDesignContains(int state,int x,int y)
+{
+    wl_ui_rect rect;
+    if(!WL_MenuDesignContentRect(state,&rect)) return false;
+    return x>=rect.x && y>=rect.y && x<rect.x+rect.width && y<rect.y+rect.height;
+}
+bool WL_MenuDesignToLegacy(int state,int design_x,int design_y,
+                           int *legacy_x,int *legacy_y)
+{
+    wl_ui_rect rect;
+    if(!legacy_x || !legacy_y || !WL_MenuDesignContentRect(state,&rect) ||
+       !WL_MenuDesignContains(state,design_x,design_y)) return false;
+    if((ui_state)state==UI_MENU) {
+        const wl_main_menu_geometry *g=WL_MainMenuDesignGeometry();
+        *legacy_x=g->text_x+(design_x-g->text_x)/2;
+        *legacy_y=g->first_row_y+(design_y-g->first_row_y)/2;
+    } else {
+        *legacy_x=design_x-rect.x;*legacy_y=design_y-rect.y;
+    }
+    return true;
+}
 bool WL_MenuSelectRowDesign(int x,int y)
 {
     int row=0;
@@ -134,11 +162,12 @@ static bool PresentMainMenu(void)
 }
 static bool LegacyPanelPage(ui_state state)
 {
-    const wl_ui_rect *panel=&page_panel;
-    DesignWindow(panel,BKGDCOLOR);
+    wl_ui_rect panel;
+    if(!WL_MenuDesignContentRect((int)state,&panel)) return false;
+    DesignWindow(&panel,BKGDCOLOR);
     if(!W3R_UiCanvasBlitIndexed(framebuffer,W3R_UI_LEGACY_W,W3R_UI_LEGACY_H,
-                                panel->x,panel->y,1)) return false;
-    (void)W3R_UiCanvasRectDesign(panel->x,panel->y,panel->width,panel->height,
+                                panel.x,panel.y,1)) return false;
+    (void)W3R_UiCanvasRectDesign(panel.x,panel.y,panel.width,panel.height,
                                  BORD2COLOR,DEACTIVE);
     if(!Header(StateTitle(state))) return false;
     return Footer();
@@ -154,3 +183,8 @@ bool WL_UiPresentEnhanced(void)
     return LegacyPanelPage(state);
 }
 
+/* E4/E5 hooks are declared now so platform composition can add transparent
+   gameplay and Workshop layers without a second renderer. Until their milestone
+   reports exist these return false and draw nothing. */
+bool WL_UiPresentGameplay(void) { (void)W3R_UiCanvasClearTransparent();return true; }
+bool WL_UiPresentWorkshop(void) { (void)W3R_UiCanvasClearTransparent();return true; }

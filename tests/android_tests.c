@@ -21,6 +21,7 @@
 #include "engine/WL_CONTROLS.h"
 #include "engine/WL_MAIN.h"
 #include "engine/WL_MENU.h"
+#include "engine/WL_UI_PRESENT.h"
 #include "engine/WL_SAVE.h"
 #include <SDL3/SDL.h>
 #include <math.h>
@@ -953,6 +954,32 @@ static void UIContext(void)
     VirtualInput_DispatchTap(UI_DISPLAY,10,10);
     CHECK(!IN_ConsumePress(sc_Enter) && !IN_ConsumePress(sc_Escape) && !IN_ConsumePress(sc_LeftArrow));
     IN_ClearKeysDown();
+
+    /* Enhanced touches use native 640x400 geometry. They hit the same row
+       actions and emit the same key stream as mouse/keyboard and Classic taps. */
+    const wl_main_menu_geometry *design=WL_MainMenuDesignGeometry();
+    CHECK(design->window.x==180 && design->window.y==151 &&
+          design->window.width==280 && design->window.height==222);
+    int native_row=-1;
+    CHECK(WL_MainMenuDesignHitTest(design->text_x,design->first_row_y+control*design->row_pitch+8,&native_row));
+    CHECK(native_row==control);
+    IN_ClearKeysDown();MainItems.curpos=viewscores;
+    VirtualInput_DispatchTapDesign(UI_MENU,design->text_x,
+                                   design->first_row_y+control*design->row_pitch+8);
+    CHECK(MainItems.curpos==control && IN_ConsumePress(sc_Enter));
+    IN_ClearKeysDown();MainItems.curpos=viewscores;
+    VirtualInput_DispatchTapDesign(UI_MENU,design->text_x,WL_UiMenuHeaderRect()->y+10);
+    CHECK(MainItems.curpos==viewscores && !IN_AnyPressed());
+    IN_ClearKeysDown();
+    VirtualInput_DispatchTapDesign(UI_CONFIRM,100,200);CHECK(IN_ConsumePress(sc_N));
+    IN_ClearKeysDown();
+    VirtualInput_DispatchTapDesign(UI_CONFIRM,400,200);CHECK(IN_ConsumePress(sc_Y));
+    IN_ClearKeysDown();
+    CHECK(WL_MenuDesignContains(UI_DISPLAY,200,160));
+    CHECK(!WL_MenuDesignContains(UI_DISPLAY,100,40));
+    VirtualInput_DispatchTapDesign(UI_DISPLAY,170,160);
+    CHECK(IN_ConsumePress(sc_Escape));IN_ClearKeysDown();
+    VirtualInput_DispatchTapDesign(UI_GAME,300,200);CHECK(!IN_AnyPressed());
 
     /* Gamepad and Android virtual-joystick UI edges converge on the original
        menu key stream; keyboard, mouse and direct taps use that stream too. */

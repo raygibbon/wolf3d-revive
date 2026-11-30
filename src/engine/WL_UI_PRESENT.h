@@ -9,12 +9,22 @@
    caller enables the canvas first; Classic never enters this path. */
 bool WL_UiPresentEnhanced(void);
 
-/* Authoritative native main-menu geometry. Drawing and design-space hit-testing
-   consume the same struct; Classic keeps its independent original geometry. */
+/* Authoritative native geometry. Main-menu drawing and design-space hit-testing
+   both consume these functions; other pages use one centred legacy-scale panel
+   so their existing actions and navigation are unchanged. */
 const wl_main_menu_geometry *WL_MainMenuDesignGeometry(void);
 const wl_ui_rect *WL_UiMenuHeaderRect(void);
 const wl_ui_rect *WL_UiMenuFooterRect(void);
 bool WL_MainMenuDesignRowRect(int row, wl_ui_rect *rect);
 bool WL_MainMenuDesignHitTest(int x, int y, int *row);
+bool WL_MenuDesignContentRect(int state, wl_ui_rect *rect);
+bool WL_MenuDesignContains(int state, int x, int y);
+bool WL_MenuDesignToLegacy(int state, int design_x, int design_y,
+                           int *legacy_x, int *legacy_y);
 bool WL_MenuSelectRowDesign(int x, int y);
+
+/* Enhanced gameplay/workshop presentation is added in later milestones; these
+   queries let the platform compose a transparent interface layer when active. */
+bool WL_UiPresentGameplay(void);
+bool WL_UiPresentWorkshop(void);
 #endif
