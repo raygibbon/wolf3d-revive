@@ -98,11 +98,85 @@ static int Canvas(void)
     return 0;
 }
 
+static int NativeDesign(void)
+{
+    w3r_byte classic[W3R_UI_LEGACY_W*W3R_UI_LEGACY_H];
+    memset(classic,0,sizeof(classic));
+    W3R_UiCanvasReset();
+    W3R_UiCanvasSetEnabled(true);
+
+    W3R_UiCanvasClearTransparent();
+    const w3r_byte *pixels=W3R_UiCanvasPixels();
+    w3r_byte palette[768]={0},rgba[W3R_UI_CANVAS_PIXELS*4];
+    size_t at=(size_t)201*640+201;
+    CHECK(W3R_UiCanvasConvertRGBA(palette,rgba,sizeof(rgba)));
+    CHECK(rgba[at*4+3]==0);
+
+    /* One design pixel at an odd coordinate, with no adjacent 2x2 block. */
+    W3R_UiCanvasFillDesign(201,201,1,1,42);
+    CHECK(pixels[201*640+201]==42);
+    CHECK(pixels[201*640+202]!=42 && pixels[202*640+201]!=42 && pixels[202*640+202]!=42);
+    CHECK(W3R_UiCanvasConvertRGBA(palette,rgba,sizeof(rgba)));
+    CHECK(rgba[at*4+3]==255 && rgba[(at+1)*4+3]==0 && rgba[(at+640)*4+3]==0);
+
+    W3R_UiCanvasHLineDesign(3,9,7,11);
+    W3R_UiCanvasVLineDesign(5,13,7,12);
+    CHECK(pixels[7*640+3]==11 && pixels[7*640+9]==11);
+    CHECK(pixels[5*640+7]==12 && pixels[13*640+7]==12);
+    CHECK(!W3R_UiCanvasHLineDesign(9,3,7,11));
+    CHECK(!W3R_UiCanvasVLineDesign(13,5,7,12));
+
+    W3R_UiCanvasClear(1);
+    W3R_UiCanvasRectDesign(11,13,17,19,3,4);
+    CHECK(pixels[13*640+11]==4 && pixels[13*640+27]==3);
+    CHECK(pixels[31*640+11]==3 && pixels[31*640+27]==3);
+    CHECK(pixels[20*640+20]==1);
+
+    /* Explicit scale 1 keeps a 4x1 source at four native pixels; scale 3 makes
+       twelve. Neither size is inferred from the canvas resolution. */
+    static const w3r_byte planar[4]={5,6,7,8};
+    W3R_UiCanvasClear(0);
+    CHECK(W3R_UiCanvasBlitPlanarDesign(planar,sizeof(planar),4,1,101,103,1));
+    CHECK(pixels[103*640+101]==5 && pixels[103*640+102]==6 &&
+          pixels[103*640+103]==7 && pixels[103*640+104]==8 && pixels[103*640+105]==0);
+    W3R_UiCanvasClear(0);
+    CHECK(W3R_UiCanvasBlitPlanarDesign(planar,sizeof(planar),4,1,101,103,3));
+    CHECK(pixels[103*640+101]==5 && pixels[103*640+103]==5 &&
+          pixels[103*640+104]==6 && pixels[103*640+106]==6 &&
+          pixels[103*640+110]==8 && pixels[103*640+112]==8 &&
+          pixels[103*640+113]==0 && pixels[105*640+101]==5);
+    CHECK(!W3R_UiCanvasBlitPlanarDesign(planar,sizeof(planar)-1,4,1,101,103,1));
+    CHECK(!W3R_UiCanvasBlitPlanarDesign(planar,sizeof(planar),4,1,101,103,0));
+
+    static const w3r_byte indexed[4]={21,22,23,24};
+    W3R_UiCanvasClear(0);
+    CHECK(W3R_UiCanvasBlitIndexed(indexed,2,2,639,399,1));
+    CHECK(pixels[399*640+639]==21);
+    CHECK(W3R_UiCanvasBlitIndexed(indexed,2,2,10,10,2));
+    CHECK(pixels[10*640+10]==21 && pixels[11*640+11]==21 &&
+          pixels[10*640+12]==22 && pixels[12*640+10]==23 && pixels[12*640+12]==24);
+
+    /* Native logical transforms invert without passing through 320x200. */
+    int dx=0,dy=0,lx=0,ly=0;
+    CHECK(W3R_UiLogicalToDesign(320,240,640,480,&dx,&dy) && dx==320 && dy==200);
+    CHECK(W3R_UiDesignToLogical(dx,dy,640,480,&lx,&ly) && lx==320 && ly==240);
+    CHECK(W3R_UiLogicalToDesign(101,119,640,480,&dx,&dy) && dx==101 && dy==99);
+    CHECK(W3R_UiDesignToLogical(dx,dy,640,480,&lx,&ly) && lx>=100 && lx<=101 && ly>=118 && ly<=120);
+    CHECK(!W3R_UiLogicalToDesign(640,0,640,480,&dx,&dy));
+    CHECK(!W3R_UiDesignToLogical(0,400,640,480,&lx,&ly));
+
+    (void)classic;
+    W3R_UiCanvasSetEnabled(false);
+    puts("ok");
+    return 0;
+}
+
 int main(int argc,char **argv)
 {
     if(argc==2 && !strcmp(argv[1],"geometry")) return Geometry();
     if(argc==2 && !strcmp(argv[1],"canvas")) return Canvas();
-    if(Geometry() || Canvas()) return 1;
+    if(argc==2 && !strcmp(argv[1],"native")) return NativeDesign();
+    if(Geometry() || Canvas() || NativeDesign()) return 1;
     puts("ok");
     return 0;
 }

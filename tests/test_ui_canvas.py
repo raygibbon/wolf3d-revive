@@ -36,6 +36,9 @@ class UICanvasTests(unittest.TestCase):
     def test_canvas_base_drawing_and_conversion(self):
         self.run_mode('canvas')
 
+    def test_native_design_primitives(self):
+        self.run_mode('native')
+
 
 if __name__ == '__main__':
     unittest.main()

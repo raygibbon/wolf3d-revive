@@ -90,3 +90,52 @@ bool VW_DrawPropString(const char *text)
     }
     return true;
 }
+
+static bool ValidDesignScale(int scale) { return scale>=1 && scale<=8; }
+
+bool VWB_DrawDesignPic(int x,int y,int chunk,int scale)
+{
+    if(!ValidDesignScale(scale)) return CA_Fail("Invalid design picture scale");
+    if(chunk<STARTPICS || chunk>=STARTPICS+NUMPICS) return CA_Fail("Invalid picture index");
+    if(!CA_CacheGrChunk(chunk)) return false;
+    pictabletype pic=pictable[chunk-STARTPICS];
+    if(pic.width<=0 || pic.height<=0 || pic.width%4 ||
+       grsizes[chunk]!=(size_t)pic.width*(size_t)pic.height)
+        return CA_Fail("Malformed picture dimensions/length");
+    if(!W3R_UiCanvasBlitPlanarDesign(grsegs[chunk],grsizes[chunk],
+                                     pic.width,pic.height,x,y,scale))
+        return CA_Fail("Design picture drawing bounds");
+    return true;
+}
+bool VW_MeasureDesignString(const char *text,int scale,int *width,int *height)
+{
+    if(!text || !width || !height || !ValidDesignScale(scale) ||
+       !VW_ValidateFont(fontnumber)) return false;
+    const w3r_byte *font=grsegs[STARTFONT+fontnumber];
+    int64_t total=0;
+    for(const unsigned char *s=(const unsigned char *)text;*s;++s) {
+        total+=(int64_t)font[514+*s]*scale;
+        if(total>64000) return CA_Fail("Font string too wide for design canvas");
+    }
+    *width=(int)total;*height=(int)LE16(font)*scale;return true;
+}
+bool VW_DrawDesignString(const char *text,int x,int y,int scale,w3r_byte color)
+{
+    int width=0,height=0;
+    if(!VW_MeasureDesignString(text,scale,&width,&height) || x< -64000 || x>64000 ||
+       y< -64000 || y>64000) return false;
+    if(x>=W3R_UI_DESIGN_W || y>=W3R_UI_DESIGN_H) return true;
+    const w3r_byte *font=grsegs[STARTFONT+fontnumber];
+    int cursor=x;
+    for(const unsigned char *s=(const unsigned char *)text;*s;++s) {
+        int step=font[514+*s];
+        if(!step) continue;
+        const w3r_byte *source=font+LE16(font+2+(size_t)*s*2);
+        for(int row=0;row<height/scale;++row)
+            for(int col=0;col<step;++col)
+                if(source[(size_t)row*(size_t)step+(size_t)col])
+                    W3R_UiCanvasFillDesign(cursor+col*scale,y+row*scale,scale,scale,color);
+        cursor+=step*scale;
+    }
+    return true;
+}

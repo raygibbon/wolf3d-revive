@@ -32,13 +32,29 @@ void W3R_UiCanvasInvalidateBase(void);
 uint64_t W3R_UiCanvasSerial(void);
 const w3r_byte *W3R_UiCanvasPixels(void);
 
-/* Drawing accepts original logical coordinates, matching every existing menu
-   call site. FillDesign uses already-scaled design pixels for glyph/picture
-   blocks. */
+/* Legacy drawing helpers are explicitly named compatibility operations. They
+   mirror original 320x200 primitives into the canvas with nearest-neighbour
+   2x blocks and must not be used by native Enhanced presentation. */
 void W3R_UiCanvasFillLegacy(int x, int y, int width, int height, w3r_byte color);
-void W3R_UiCanvasFillDesign(int x, int y, int width, int height, w3r_byte color);
 bool W3R_UiCanvasBlitPlanar(const w3r_byte *source, size_t length,
                             int width, int height, int x, int y);
+
+/* Native 640x400 design-space drawing. Coordinates are used directly, include
+   odd values, and support one-pixel primitives. Scale is an explicit caller
+   decision: original artwork is never enlarged merely because the canvas is
+   larger. Pixels written by these operations are opaque; ClearTransparent is
+   for interface layers composed over the world or touch overlay. */
+void W3R_UiCanvasClear(w3r_byte color);
+void W3R_UiCanvasClearTransparent(void);
+void W3R_UiCanvasFillDesign(int x, int y, int width, int height, w3r_byte color);
+bool W3R_UiCanvasHLineDesign(int x1, int x2, int y, w3r_byte color);
+bool W3R_UiCanvasVLineDesign(int y1, int y2, int x, w3r_byte color);
+bool W3R_UiCanvasRectDesign(int x, int y, int width, int height,
+                            w3r_byte color1, w3r_byte color2);
+bool W3R_UiCanvasBlitIndexed(const w3r_byte *source, int source_width,
+                             int source_height, int x, int y, int scale);
+bool W3R_UiCanvasBlitPlanarDesign(const w3r_byte *source, size_t length,
+                                  int width, int height, int x, int y, int scale);
 bool W3R_UiCanvasConvertRGBA(const w3r_byte palette[768], w3r_byte *dest, size_t length);
 
 /* Authoritative transforms between the coordinate spaces. Logical functions
@@ -46,6 +62,10 @@ bool W3R_UiCanvasConvertRGBA(const w3r_byte palette[768], w3r_byte *dest, size_t
    platform layer only needs the physical window -> logical conversion. */
 bool W3R_UiLegacyToDesign(int legacy_x, int legacy_y, int *design_x, int *design_y);
 bool W3R_UiDesignToLegacy(int design_x, int design_y, int *legacy_x, int *legacy_y);
+bool W3R_UiLogicalToDesign(int logical_x, int logical_y, int logical_w, int logical_h,
+                           int *design_x, int *design_y);
+bool W3R_UiDesignToLogical(int design_x, int design_y, int logical_w, int logical_h,
+                           int *logical_x, int *logical_y);
 bool W3R_UiLegacyToCorrected(int legacy_x, int legacy_y, int *corrected_x, int *corrected_y);
 bool W3R_UiCorrectedToLegacy(int corrected_x, int corrected_y, int *legacy_x, int *legacy_y);
 bool W3R_UiDesignToPresentation(int design_x, int design_y, int *present_x, int *present_y);

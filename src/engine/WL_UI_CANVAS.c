@@ -5,12 +5,14 @@
 #include <string.h>
 
 static w3r_byte canvas_pixels[W3R_UI_CANVAS_PIXELS];
+static w3r_byte canvas_opaque[W3R_UI_CANVAS_PIXELS];
 static bool canvas_enabled,base_ready,needs_base;
 static uint64_t canvas_serial;
 
 void W3R_UiCanvasReset(void)
 {
     memset(canvas_pixels,0,sizeof(canvas_pixels));
+    memset(canvas_opaque,0,sizeof(canvas_opaque));
     canvas_enabled=false;base_ready=false;needs_base=false;canvas_serial=0;
 }
 void W3R_UiCanvasSetEnabled(bool enabled)
@@ -39,21 +41,66 @@ bool W3R_UiCanvasEnsureBase(const w3r_byte classic[W3R_UI_LEGACY_W * W3R_UI_LEGA
             canvas_pixels[(size_t)(dy+1)*W3R_UI_DESIGN_W+(size_t)dx+1]=value;
         }
     }
+    memset(canvas_opaque,1,sizeof(canvas_opaque));
     base_ready=true;needs_base=false;++canvas_serial;
     return true;
 }
 uint64_t W3R_UiCanvasSerial(void) { return canvas_serial; }
 const w3r_byte *W3R_UiCanvasPixels(void) { return canvas_pixels; }
 
-void W3R_UiCanvasFillDesign(int x,int y,int width,int height,w3r_byte color)
+/* Raw fill is shared by every native primitive. It clips in design space and
+   marks only written pixels opaque, so transparent overlays stay transparent. */
+static void FillRaw(int x,int y,int width,int height,w3r_byte color)
 {
     if(width<=0 || height<=0 || x<0 || y<0 ||
        x>=W3R_UI_DESIGN_W || y>=W3R_UI_DESIGN_H) return;
     if(width>W3R_UI_DESIGN_W-x) width=W3R_UI_DESIGN_W-x;
     if(height>W3R_UI_DESIGN_H-y) height=W3R_UI_DESIGN_H-y;
-    for(int row=y;row<y+height;++row)
-        memset(canvas_pixels+(size_t)row*W3R_UI_DESIGN_W+(size_t)x,color,(size_t)width);
+    for(int row=y;row<y+height;++row) {
+        size_t at=(size_t)row*W3R_UI_DESIGN_W+(size_t)x;
+        memset(canvas_pixels+at,color,(size_t)width);
+        memset(canvas_opaque+at,1,(size_t)width);
+    }
+}
+void W3R_UiCanvasClear(w3r_byte color)
+{
+    memset(canvas_pixels,color,sizeof(canvas_pixels));
+    memset(canvas_opaque,1,sizeof(canvas_opaque));
     ++canvas_serial;
+}
+void W3R_UiCanvasClearTransparent(void)
+{
+    memset(canvas_pixels,0,sizeof(canvas_pixels));
+    memset(canvas_opaque,0,sizeof(canvas_opaque));
+    ++canvas_serial;
+}
+void W3R_UiCanvasFillDesign(int x,int y,int width,int height,w3r_byte color)
+{
+    FillRaw(x,y,width,height,color);
+    ++canvas_serial;
+}
+bool W3R_UiCanvasHLineDesign(int x1,int x2,int y,w3r_byte color)
+{
+    if(x1<0 || x2<x1 || y<0 || y>=W3R_UI_DESIGN_H || x1>=W3R_UI_DESIGN_W) return false;
+    if(x2>=W3R_UI_DESIGN_W) x2=W3R_UI_DESIGN_W-1;
+    FillRaw(x1,y,x2-x1+1,1,color);++canvas_serial;return true;
+}
+bool W3R_UiCanvasVLineDesign(int y1,int y2,int x,w3r_byte color)
+{
+    if(y1<0 || y2<y1 || x<0 || x>=W3R_UI_DESIGN_W || y1>=W3R_UI_DESIGN_H) return false;
+    if(y2>=W3R_UI_DESIGN_H) y2=W3R_UI_DESIGN_H-1;
+    FillRaw(x,y1,1,y2-y1+1,color);++canvas_serial;return true;
+}
+bool W3R_UiCanvasRectDesign(int x,int y,int width,int height,
+                            w3r_byte color1,w3r_byte color2)
+{
+    if(width<=0 || height<=0 || x<0 || y<0 ||
+       x>=W3R_UI_DESIGN_W || y>=W3R_UI_DESIGN_H) return false;
+    bool ok=W3R_UiCanvasHLineDesign(x,x+width-1,y,color2) &&
+            W3R_UiCanvasVLineDesign(y,y+height-1,x,color2) &&
+            W3R_UiCanvasHLineDesign(x,x+width-1,y+height-1,color1) &&
+            W3R_UiCanvasVLineDesign(y,y+height-1,x+width-1,color1);
+    return ok;
 }
 void W3R_UiCanvasFillLegacy(int x,int y,int width,int height,w3r_byte color)
 {
@@ -85,6 +132,43 @@ bool W3R_UiCanvasBlitPlanar(const w3r_byte *source,size_t length,
     }
     return true;
 }
+bool W3R_UiCanvasBlitIndexed(const w3r_byte *source,int source_width,
+                             int source_height,int x,int y,int scale)
+{
+    if(!source || source_width<=0 || source_height<=0 || scale<1 || scale>8 ||
+       x<0 || y<0 || x>=W3R_UI_DESIGN_W || y>=W3R_UI_DESIGN_H) return false;
+    if((int64_t)source_width*scale>INT32_MAX || (int64_t)source_height*scale>INT32_MAX) return false;
+    for(int row=0;row<source_height;++row) {
+        for(int col=0;col<source_width;++col)
+            FillRaw(x+col*scale,y+row*scale,scale,scale,
+                    source[(size_t)row*(size_t)source_width+(size_t)col]);
+    }
+    ++canvas_serial;return true;
+}
+bool W3R_UiCanvasBlitPlanarDesign(const w3r_byte *source,size_t length,
+                                  int width,int height,int x,int y,int scale)
+{
+    size_t plane_size,row_size;
+    if(!source || width<=0 || height<=0 || width>W3R_UI_LEGACY_W ||
+       height>W3R_UI_LEGACY_H || width%4 || scale<1 || scale>8 ||
+       x<0 || y<0 || x>=W3R_UI_DESIGN_W || y>=W3R_UI_DESIGN_H) return false;
+    if((int64_t)width*scale>INT32_MAX || (int64_t)height*scale>INT32_MAX) return false;
+    if(length!=(size_t)width*(size_t)height) return false;
+    row_size=(size_t)width/4;
+    plane_size=row_size*(size_t)height;
+    for(size_t plane=0;plane<4;++plane) {
+        for(size_t row=0;row<(size_t)height;++row) {
+            for(size_t col=0;col<row_size;++col) {
+                int offset=(int)col*4+(int)plane;
+                int px=x+offset*scale,py=y+(int)row*scale;
+                if(px<0 || py<0 || px>=W3R_UI_DESIGN_W || py>=W3R_UI_DESIGN_H) continue;
+                FillRaw(px,py,scale,scale,
+                        source[plane*plane_size+row*row_size+col]);
+            }
+        }
+    }
+    ++canvas_serial;return true;
+}
 bool W3R_UiCanvasConvertRGBA(const w3r_byte palette[768],w3r_byte *dest,size_t length)
 {
     if(!palette || !dest || length<(size_t)W3R_UI_CANVAS_PIXELS*4) return false;
@@ -94,7 +178,7 @@ bool W3R_UiCanvasConvertRGBA(const w3r_byte palette[768],w3r_byte *dest,size_t l
             unsigned value=palette[color+channel];
             dest[i*4+channel]=(w3r_byte)((value<<2)|(value>>4));
         }
-        dest[i*4+3]=255;
+        dest[i*4+3]=canvas_opaque[i]?255:0;
     }
     return true;
 }
@@ -122,6 +206,28 @@ bool W3R_UiDesignToLegacy(int design_x,int design_y,int *legacy_x,int *legacy_y)
     if(!legacy_x || !legacy_y || design_x<0 || design_y<0 ||
        design_x>=W3R_UI_DESIGN_W || design_y>=W3R_UI_DESIGN_H) return false;
     *legacy_x=design_x/2;*legacy_y=design_y/2;return true;
+}
+bool W3R_UiLogicalToDesign(int logical_x,int logical_y,int logical_w,int logical_h,
+                           int *design_x,int *design_y)
+{
+    if(!design_x || !design_y || !ValidSize(logical_w,logical_h) ||
+       logical_x<0 || logical_y<0 || logical_x>=logical_w || logical_y>=logical_h) return false;
+    if(!Scale(logical_x,logical_w,W3R_UI_DESIGN_W,design_x) ||
+       !Scale(logical_y,logical_h,W3R_UI_DESIGN_H,design_y)) return false;
+    *design_x=Bound(*design_x,W3R_UI_DESIGN_W);
+    *design_y=Bound(*design_y,W3R_UI_DESIGN_H);
+    return true;
+}
+bool W3R_UiDesignToLogical(int design_x,int design_y,int logical_w,int logical_h,
+                           int *logical_x,int *logical_y)
+{
+    if(!logical_x || !logical_y || !ValidSize(logical_w,logical_h) ||
+       design_x<0 || design_y<0 ||
+       design_x>=W3R_UI_DESIGN_W || design_y>=W3R_UI_DESIGN_H) return false;
+    if(!Scale(design_x,W3R_UI_DESIGN_W,logical_w,logical_x) ||
+       !Scale(design_y,W3R_UI_DESIGN_H,logical_h,logical_y)) return false;
+    *logical_x=Bound(*logical_x,logical_w);*logical_y=Bound(*logical_y,logical_h);
+    return true;
 }
 bool W3R_UiLegacyToCorrected(int legacy_x,int legacy_y,int *corrected_x,int *corrected_y)
 {
