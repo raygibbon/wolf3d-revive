@@ -100,7 +100,8 @@ unsigned Controller_ConsumeUI(unsigned *weapon)
 {
     unsigned result=pending_ui;
     pending_ui=0;
-    if(weapon) { *weapon=pending_weapon;pending_weapon=0; }
+    if(weapon) *weapon=pending_weapon;
+    pending_weapon=0;
     return result;
 }
 static void Edge(SDL_GamepadButton button,unsigned flag)

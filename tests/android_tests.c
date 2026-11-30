@@ -101,7 +101,15 @@ static void Overlay(void)
     TouchOverlay_FingerUp(5,false);
     TouchOverlay_FingerDown(6,0.5f,0.5f);CHECK(TouchOverlay_ConsumeUI(NULL)==0);
     TouchOverlay_FingerUp(6,false);TouchOverlay_ClearAll();
-    CHECK(TouchConfig_Set(&defaults));
+    CHECK(TouchConfig_Set(&defaults));TouchOverlay_SetControllerCount(0);
+    /* Consuming with a NULL weapon sink must drop the pending weapon index too. */
+    TouchOverlay_FingerDown(7,0.40f,0.88f); /* weapon 1 */
+    CHECK((TouchOverlay_ConsumeUI(NULL)&W3R_UI_WEAPON)!=0);
+    TouchOverlay_FingerUp(7,false);
+    TouchOverlay_FingerDown(8,0.94f,0.09f); /* menu edge, no weapon */
+    unsigned weapon=99;unsigned ui=TouchOverlay_ConsumeUI(&weapon);
+    CHECK((ui&W3R_UI_MENU)!=0 && weapon==0);
+    TouchOverlay_FingerUp(8,false);TouchOverlay_ClearAll();
 }
 
 static void Controller(void)

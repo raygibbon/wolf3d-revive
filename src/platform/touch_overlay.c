@@ -209,7 +209,8 @@ unsigned TouchOverlay_ConsumeUI(unsigned *weapon)
 {
     unsigned result=pending_ui;
     pending_ui=0;
-    if(weapon) { *weapon=pending_weapon;pending_weapon=0; }
+    if(weapon) *weapon=pending_weapon;
+    pending_weapon=0; /* NULL consumption must also drop stale weapon edges */
     return result;
 }
 bool TouchOverlay_ConsumeTap(float *nx,float *ny)
