@@ -13,6 +13,13 @@ static uint64_t generation;
 static int queue_bytes=48000*4*80/1000;
 static char error[256];
 bool Audio_Active(void) { return stream!=NULL; }
+void Audio_SetPaused(bool paused)
+{
+    if (stream) {
+        if (paused) (void)SDL_PauseAudioStreamDevice(stream);
+        else (void)SDL_ResumeAudioStreamDevice(stream);
+    }
+}
 #ifdef WOLF3D_DISPLAY_TEST
 int Audio_TestQueuedBytes(void) { return stream?SDL_GetAudioStreamQueued(stream):-1; }
 void Audio_TestQueueMS(unsigned ms) { queue_bytes=(int)(48000*4*(ms>=8 && ms<=250?ms:80)/1000);if(stream) SDL_ClearAudioStream(stream); }

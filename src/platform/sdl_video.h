@@ -21,6 +21,10 @@ void VL_TestDisplayFailure(unsigned operation); /* 1 fullscreen, 2 scaling, 3 si
 void VL_TestExpireDisplayRequest(void);
 #endif
 uint64_t VL_GetTicks70(void);
+/* Android lifecycle: true between background and foreground events. */
+bool VL_IsSuspended(void);
+/* Timing reference changed; the main loop must restart its 70 Hz schedule. */
+bool VL_ConsumeTimingReset(void);
 double VL_MonitorRefreshRate(void); /* Current output Hz, bounded, 60 Hz fallback. */
 bool VL_VSyncPaced(double refresh); /* Last present actually blocked for VSync. */
 #ifdef WOLF3D_DISPLAY_TEST

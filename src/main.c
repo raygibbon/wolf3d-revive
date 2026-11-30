@@ -5,6 +5,7 @@
 #include "platform/sdl_video.h"
 #include "platform/sdl_audio.h"
 #include "platform/config_file.h"
+#include "platform/android_data.h"
 #include "engine/ID_SD.h"
 #include "engine/WL_MAIN.h"
 #include "engine/WL_MENU.h"
@@ -23,6 +24,20 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __ANDROID__
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_messagebox.h>
+#endif
+
+static void ReportFatal(const char *message)
+{
+    fputs(message,stderr);fputc('\n',stderr);
+#ifdef __ANDROID__
+    /* No CLI on Android: surface the same actionable message in a dialog. */
+    if (SDL_Init(SDL_INIT_VIDEO)) (void)SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Wolf3D Revive",message,NULL);
+    SDL_Quit();
+#endif
+}
 
 static void Usage(const char *name)
 {
@@ -34,9 +49,15 @@ static void Usage(const char *name)
            name);
 }
 
+/* SDLActivity loads libmain.so and resolves SDL_main; desktop keeps main(). */
+#ifdef __ANDROID__
+int SDL_main(int argc, char *argv[])
+#else
 int main(int argc, char *argv[])
+#endif
 {
     const char *directory = NULL, *capture = NULL;
+    char data_path[4096];
     bool no_audio=false,config_writable=false,jukebox=false;
     char *save_path=NULL;
 static game_context_t game_ctx;
@@ -67,11 +88,31 @@ static game_context_t game_ctx;
         Usage(argv[0]);
         return 1;
     }
+#ifdef __ANDROID__
+    /* Android has no CLI. Resolve app-private data or import it via SAF. */
+    if (!directory) {
+        char error[512];
+        while (!AndroidData_Resolve(NULL,data_path,sizeof(data_path),error,sizeof(error))) {
+            fprintf(stderr,"%s\n",error);
+            if (!AndroidData_BeginImport(error,sizeof(error))) { ReportFatal(error);return 1; }
+            int result=0;
+            while ((result=AndroidData_PollImport(data_path,sizeof(data_path),error,sizeof(error)))==0) {
+                SDL_Event event;
+                while (SDL_PollEvent(&event)) { /* keep the UI thread responsive */ }
+                SDL_Delay(50);
+            }
+            if (result!=1) { ReportFatal(error);return 1; }
+        }
+        directory=data_path;
+    }
+#else
+    (void)data_path;
     if (!directory || ((unsigned)check_only+(unsigned)check_ui+(unsigned)check_level>1) || (menu && level) || ((check_only || check_ui || check_level) && capture)) {
         fputs("Supply --data; choose one check mode; --capture requires a window.\n", stderr);
         Usage(argv[0]);
         return 1;
     }
+#endif
     MM_Startup();
     if (!CA_Startup(directory) || !VL_SetPalette(gamepal, sizeof(gamepal)) || !CA_CacheScreen(TITLEPIC)) {
         fprintf(stderr, "Cannot load WL6 title: %s\n", CA_Error());
@@ -137,6 +178,13 @@ save_path=SDL_GetPrefPath(NULL,GameContext_Identity(&game_ctx)->prefs_id);
     uint64_t completed_tick=ticks,next_frame=0;
     bool scheduled_before=false;double previous_refresh=0.0;unsigned long frame=0;
     while(!VL_PollQuit() && DemoLoopState()!=UI_DONE) {
+        /* Background time must never become gameplay time or player input. */
+        if(VL_IsSuspended()) { Audio_SetPaused(true);SDL_Delay(50);continue; }
+        Audio_SetPaused(false);
+        if(VL_ConsumeTimingReset()) {
+            completed_tick=VL_GetTicks70();next_frame=0;
+            scheduled_before=false;previous_refresh=0.0;
+        }
         display_settings display={0};bool scheduled=VL_DisplayGet(&display) && display.high_resolution && display.smooth;
         uint64_t now=SDL_GetTicksNS();
         double refresh=scheduled?VL_MonitorRefreshRate():60.0;

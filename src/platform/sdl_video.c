@@ -91,6 +91,7 @@ static int window_w=960,window_h=720;
 static Uint64 request_deadline;
 static int applied_w,applied_h;
 static SDL_RendererLogicalPresentation applied_mode=SDL_LOGICAL_PRESENTATION_DISABLED;
+static bool suspended,timing_reset;
 static char display_error[160];
 static bool consumed[SDL_SCANCODE_COUNT];
 #ifdef WOLF3D_DISPLAY_TEST
@@ -102,6 +103,22 @@ static bool Fail(unsigned operation) { if(fault!=operation) return false;fault=0
 #else
 static bool Fail(unsigned operation) { (void)operation;return false; }
 #endif
+/* Android app lifecycle events are only delivered to event watchers. Keep the
+   watcher limited to flags; the main loop owns simulation and audio state. */
+static bool SDLCALL LifecycleWatch(void *userdata, SDL_Event *event)
+{
+    (void)userdata;
+    switch (event->type) {
+    case SDL_EVENT_WILL_ENTER_BACKGROUND:
+    case SDL_EVENT_DID_ENTER_BACKGROUND:
+        suspended=true;timing_reset=true;IN_SDLFocusLost();break;
+    case SDL_EVENT_WILL_ENTER_FOREGROUND:
+    case SDL_EVENT_DID_ENTER_FOREGROUND:
+        suspended=false;timing_reset=true;break;
+    default:break;
+    }
+    return true;
+}
 static bool Fullscreen(void) { return window && (SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN)!=0; }
 static bool DisplayError(void)
 {
@@ -262,6 +279,7 @@ const char *VL_Error(void) { return SDL_GetError(); }
 
 void VL_Shutdown(void)
 {
+    SDL_RemoveEventWatch(LifecycleWatch,NULL);
     IN_SDLFocusLost();
 #ifdef WOLF3D_DISPLAY_TEST
     test_desktop_w=test_desktop_h=0;surface_creations=0;
@@ -291,8 +309,18 @@ bool VL_StartupWithContext(const game_context_t *ctx)
     char error[512];
     VL_Shutdown();
     SDL_SetMainReady();
+#ifdef __ANDROID__
+    /* SDLActivity owns the Android lifecycle. Synthetic touch-mouse events are
+       filtered in the input layer; restrict launch to landscape here. */
+    (void)SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+    (void)SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "0");
+#endif
     if (!SDL_Init(SDL_INIT_VIDEO)) goto failed;
+#ifdef __ANDROID__
+    window = SDL_CreateWindow(identity->display_title, 960, 720, SDL_WINDOW_FULLSCREEN);
+#else
     window = SDL_CreateWindow(identity->display_title, 960, 720, SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY);
+#endif
     if (!window) goto failed;
     renderer = SDL_CreateRenderer(window, NULL);
     if (!renderer) goto failed;
@@ -300,6 +328,8 @@ bool VL_StartupWithContext(const game_context_t *ctx)
                                 SDL_TEXTUREACCESS_STREAMING, W3R_SCREEN_WIDTH, W3R_SCREEN_HEIGHT);
     if (!texture || !SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST) ||
         !ApplyPresentation()) goto failed;
+    SDL_AddEventWatch(LifecycleWatch,NULL);
+    suspended=false;timing_reset=false;
     IN_SDLReset();uploads = 0;
     vl_active_context = ctx;
     return true;
@@ -336,6 +366,12 @@ bool VL_VSyncPaced(double refresh)
         (double)present_ns>=500000000.0/refresh;
 }
 uint64_t VL_GetTicks70(void) { return TimeCount_FromNS(SDL_GetTicksNS()); }
+bool VL_IsSuspended(void) { return suspended; }
+bool VL_ConsumeTimingReset(void)
+{
+    if (!timing_reset) return false;
+    timing_reset=false;return true;
+}
 void VL_Sleep(unsigned ms) { SDL_Delay(ms); }
 uint64_t VL_TextureUploads(void) { return uploads; }
 
@@ -447,6 +483,10 @@ bool VL_PollQuit(void)
     bool quit = false;
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) quit = true;
+        else if (event.type == SDL_EVENT_WINDOW_RESIZED || event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
+            /* Surface recreation or rotation: recompute logical presentation. */
+            applied_mode=SDL_LOGICAL_PRESENTATION_DISABLED;applied_w=applied_h=0;
+        }
         else if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) { memset(consumed,0,sizeof(consumed));IN_SDLFocusLost(); }
         else if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) IN_SDLFocusGained();
         else if (event.type == SDL_EVENT_MOUSE_MOTION) IN_SDLPointerMotion(event.motion.xrel,event.motion.yrel);

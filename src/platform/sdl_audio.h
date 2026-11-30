@@ -6,6 +6,7 @@ bool Audio_Startup(void);
 void Audio_Pump(void);
 void Audio_Shutdown(void);
 bool Audio_Active(void);
+void Audio_SetPaused(bool paused); /* Android lifecycle: no audio while backgrounded. */
 const char *Audio_Error(void);
 #ifdef WOLF3D_DISPLAY_TEST
 int Audio_TestQueuedBytes(void);
