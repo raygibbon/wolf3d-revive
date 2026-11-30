@@ -1,8 +1,10 @@
 """A12: headless Android-port contracts (virtual input, overlay, lifecycle,
-storage and presentation boundary). Compiles the shared native sources; no
-device, emulator, CLI arguments or proprietary WL6 data are required."""
+folder/file-picker configuration, SAF name discovery, storage and presentation
+boundary). Compiles the shared native sources; no device, emulator, CLI
+arguments or proprietary WL6 data are required."""
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import tempfile
@@ -73,6 +75,35 @@ class AndroidTests(unittest.TestCase):
     def test_wl6_storage_validation_and_saf_names(self):
         with tempfile.TemporaryDirectory(prefix='w3r-android-data-') as directory:
             self.run_mode('storage', directory + os.sep)
+
+    def test_saf_picker_configuration_and_app_side_validation(self):
+        source = (ROOT / 'src/platform/android_data.c').read_text()
+        match = re.search(r'const SDL_DialogFileFilter filters\[\] = \{ \{ "([^"]+)", "([^"]+)" \} \};', source)
+        self.assertIsNotNone(match)
+        self.assertEqual(match.groups(), ('All files', '*'))
+        self.assertNotIn('"*.WL6"', source)
+        self.assertIn('SDL_ShowOpenFolderDialog(DialogCallback, NULL, NULL, NULL, false);', source)
+        self.assertIn('SDL_ShowOpenFileDialog(DialogCallback, NULL, NULL, filters, 1, NULL, true);', source)
+        self.assertIn('"android/provider/DocumentsContract"', source)
+        self.assertIn('"isTreeUri"', source)
+        self.assertIn('"buildChildDocumentsUriUsingTree"', source)
+        self.assertIn('NewStringUTF(env, "document_id")', source)
+        self.assertIn('AndroidData_MatchRequiredName(name, canonical)', source)
+        header = (ROOT / 'src/platform/android_data.h').read_text()
+        self.assertIn('int AndroidData_MatchRequiredName(const char *name, '
+                      'char canonical[ANDROID_DATA_NAME_MAX]);', header)
+        matcher = source.split('int AndroidData_MatchRequiredName', 1)[1].split('\n}', 1)[0]
+        self.assertIn('AndroidData_CanonicalName(name, canonical);', matcher)
+        self.assertIn('KnownIndex(canonical)', matcher)
+        required = source.split('static const char *const required_files[] = {', 1)[1].split('};', 1)[0]
+        for name in ('AUDIOHED.WL6', 'AUDIOT.WL6', 'GAMEMAPS.WL6', 'MAPHEAD.WL6',
+                     'VGADICT.WL6', 'VGAGRAPH.WL6', 'VGAHEAD.WL6', 'VSWAP.WL6'):
+            self.assertIn('"' + name + '"', required)
+        self.assertIn('CA_ValidateDirectory(stage)', source)
+        self.assertIn('CA_ValidateDirectory(private_dir)', source)
+
+    def test_folder_name_discovery_is_case_insensitive_and_ignores_unrelated_files(self):
+        self.run_mode('folder_names')
 
     def test_transactional_wl6_import_and_recovery(self):
         with tempfile.TemporaryDirectory(prefix='w3r-android-import-') as directory:

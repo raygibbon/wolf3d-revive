@@ -29,7 +29,7 @@ A second occurrence triggers an automation candidate. Tasks with high risk or li
 | AUTO-09 | Workshop round-trip integration | revision-selected test fixture | R6.6 | NOT IMPLEMENTED |
 | AUTO-10 | PR evidence/checklist creation | CI/template based on real test metadata | R0.6 | PARTIAL (CI workflow added; real-run confirmation pending) |
 | AUTO-11 | Texture/resource dimension inventory | extend future `tools/audit_content.py` with bounded metadata-only inspection | R1/R2 | R0.1 ONE-OFF INVENTORY ONLY; NOT IMPLEMENTED |
-| AUTO-12 | Android focused headless contracts | `python3 -m unittest discover -s tests -p test_android.py -v` | Android A12 | IMPLEMENTED (12 contracts in `tests/android_tests.c` + `tests/test_android.py`) |
+| AUTO-12 | Android focused headless contracts | `python3 -m unittest discover -s tests -p test_android.py -v` | Android A12 | IMPLEMENTED (14 contracts in `tests/android_tests.c` + `tests/test_android.py`) |
 
 The table is a **backlog**; no script is claimed to exist. Replace speculative names with tested stable commands when each revision delivers.
 
@@ -101,10 +101,10 @@ not replace the planned R0.4 capture/human-review gate or R0.5 sanitizer gate.
 
 ## Verified Android procedures
 
-These commands were executed again on 30 November 2026 after the input,
-lifecycle and configuration corrections on `feature/android-port`. Full gate
-states, limitations and evidence paths are in
-[`docs/ANDROID.md`](../ANDROID.md). They do not install anything on a device.
+These commands were executed again on 30 November 2026 after the folder-picker
+correction on `feature/android-port`. Full gate states, limitations and evidence
+paths are in [`docs/ANDROID.md`](../ANDROID.md). The test/build commands do not
+install anything on a device; the bounded smoke command below does.
 
 Prerequisites: `ANDROID_HOME` pointing at an SDK with platform 36/build-tools,
 a sibling CART checkout with the SDL3 Android backend and official AAR, and
@@ -128,18 +128,39 @@ python3 -m unittest discover -s tests -p test_transition_audit.py -v
 python3 -m unittest discover -s tests -v                # full applicable regression
 SANITIZE=1 python3 -m unittest discover -s tests -p test_android.py -v
 ./build/tools/cart android build debug                  # debug APK
+
+# Installed AAR inspection (read-only; see docs/ANDROID.md for the full block)
+unzip -p ../cart/vendor/SDL/build-android/SDL3.aar \
+  prefab/modules/SDL3-Headers/include/SDL3/SDL_version.h | grep SDL_MINOR_VERSION
+unzip -p ../cart/vendor/SDL/build-android/SDL3.aar classes-sources.jar \
+  > /tmp/opencode/aar-classes-sources.jar
+
+# Bounded device install/launch smoke (explicit device approval required;
+# cart tails logcat, so timeout exit 124 is expected)
+ANDROID_HOME=/path/to/Android/Sdk \
+PATH="/path/to/Android/Sdk/platform-tools:$PATH" \
+  timeout -k 10s --signal=INT 60 ./build/tools/cart android run debug
 ```
 
 `test_android.py` compiles all shared sources except `main.c` with strict C11
 warnings as errors and `-DWOLF3D_DISPLAY_TEST` for bounded audio/renderer test
-hooks. Its 12 contracts cover virtual input sources and edges, full-width
+hooks. Its 14 contracts cover virtual input sources and edges, full-width
 touch ids, physical-touch suppression, contextual menu/weapon pulses, overlay
-ownership and visibility, configuration round-trip, transactional WL6 import,
-SAF names, framebuffer isolation, pause-aware timing, renderer reset and audio
-pause/resume. Recorded final results: Android 12/12 OK, engine 41 OK (1
-skipped), config 31 OK (1 skipped), controls 3 OK (1 skipped), menu selection
-1 OK, display 5 OK (2 skipped), transition audit 4 OK, full suite 253 OK (21
-skipped), sanitizer 12/12 OK. All exited 0.
+ownership and visibility, configuration round-trip, case-insensitive folder
+name discovery, transactional WL6 import, SAF picker configuration, framebuffer
+isolation, pause-aware timing, renderer reset and audio pause/resume. Recorded
+final results: Android 14/14 OK, engine 41 OK (1 skipped), config 31 OK (1
+skipped), controls 3 OK (1 skipped), menu selection 1 OK, display 5 OK (2
+skipped), transition audit 4 OK, full suite 255 OK (21 skipped), sanitizer
+14/14 OK. All exited 0.
+
+The installed SDL 3.4.0 AAR must be inspected when changing dialog code: its
+headers declare `SDL_ShowOpenFolderDialog`, but the bundled Java backend only
+opens `ACTION_OPEN_DOCUMENT` and has no `ACTION_OPEN_DOCUMENT_TREE`. The native
+layer therefore validates SAF tree URIs and falls back to the all-files
+multi-picker. Save the read-only evidence described in
+[`docs/ANDROID.md`](../ANDROID.md); do not infer tree support from the SDL
+source tree or native header alone.
 
 Package verification is read-only and uses the SDK build-tools:
 
@@ -153,8 +174,11 @@ launchable `org.libsdl.app.SDLActivity`, native libraries only for
 `arm64-v8a`, and no WL6 archives in `assets/`. AGP 8.5.2 warns about
 compileSdk 36; the debug build still succeeds. Release signing, AAB and any
 device installation require explicit owner approval and are never implied by
-these commands. The device acceptance checklist is in
-[`docs/ANDROID.md`](../ANDROID.md) and remains NOT RUN.
+these commands. A bounded install/launch smoke run passed on an authorised
+device and logged `Folder picker unavailable; using multi-file fallback: That
+operation is not supported`, confirming the AAR-specific fallback path.
+Interactive SAF folder selection and gameplay acceptance remain OUTSTANDING in
+the checklist in [`docs/ANDROID.md`](../ANDROID.md).
 
 ## Architecture inspection procedure
 

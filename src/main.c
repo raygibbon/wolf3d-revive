@@ -102,7 +102,12 @@ static game_context_t game_ctx;
                 while (SDL_PollEvent(&event)) { /* keep the UI thread responsive */ }
                 SDL_Delay(50);
             }
-            if (result!=1) { ReportFatal(error);return 1; }
+            if (result!=1) {
+                /* Cancelled, incomplete or invalid data: let the user choose a
+                   different folder instead of ending the session. */
+                fprintf(stderr,"%s\n",*error ? error : "Game-data selection failed; choose a different folder.");
+                continue;
+            }
         }
         directory=data_path;
     }

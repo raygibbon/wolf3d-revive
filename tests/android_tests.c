@@ -501,7 +501,22 @@ static void Storage(const char *dir)
     CHECK(!strcmp(name,"AUDIOHED.WL6"));
     AndroidData_CanonicalName("content://x/document/raw:GAMEMAPS.WL6?foo=1",name);
     CHECK(!strcmp(name,"GAMEMAPS.WL6"));
+    AndroidData_CanonicalName("content://com.android.externalstorage.documents/document/1234%3Aaudiot.wl6",name);
+    CHECK(!strcmp(name,"AUDIOT.WL6")); /* lowercase SAF names are accepted */
     AndroidData_CanonicalName("VSWAP.WL6",name);CHECK(!strcmp(name,"VSWAP.WL6"));
+}
+
+static void FolderNames(void)
+{
+    char canonical[ANDROID_DATA_NAME_MAX];
+    CHECK(AndroidData_MatchRequiredName("audiohed.wl6",canonical)==0);
+    CHECK(!strcmp(canonical,"AUDIOHED.WL6"));
+    CHECK(AndroidData_MatchRequiredName("content://com.android.externalstorage.documents/document/1234%3Avswap.WL6",canonical)==7);
+    CHECK(!strcmp(canonical,"VSWAP.WL6"));
+    CHECK(AndroidData_MatchRequiredName("readme.txt",canonical)== -1);
+    CHECK(!strcmp(canonical,"README.TXT"));
+    CHECK(AndroidData_MatchRequiredName(NULL,canonical)== -1);
+    CHECK(canonical[0]==0);
 }
 
 static void Presentation(void)
@@ -532,6 +547,7 @@ int main(int argc,char **argv)
     else if(!strcmp(mode,"renderer_reset")) RendererReset();
     else if(!strcmp(mode,"audio_lifecycle")) { CHECK(argc==3);AudioLifecycle(argv[2]); }
     else if(!strcmp(mode,"storage")) { CHECK(argc==3);Storage(argv[2]); }
+    else if(!strcmp(mode,"folder_names")) FolderNames();
     else if(!strcmp(mode,"import")) { CHECK(argc==3);ImportTests(argv[2]); }
     else if(!strcmp(mode,"presentation")) Presentation();
     else { fprintf(stderr,"unknown mode: %s\n",mode);return 1; }

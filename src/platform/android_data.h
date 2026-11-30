@@ -36,6 +36,9 @@ const char *AndroidData_PrivateDirectory(void);
 bool AndroidData_ValidateDirectory(const char *directory);
 /* Decode a document name to an uppercase WL6 resource name. */
 void AndroidData_CanonicalName(const char *uri, char name[ANDROID_DATA_NAME_MAX]);
+/* Match a discovered name against the eight required archives without regard
+   to case; writes the canonical uppercase form and returns its index or -1. */
+int AndroidData_MatchRequiredName(const char *name, char canonical[ANDROID_DATA_NAME_MAX]);
 /* Best-effort SAF display name: explicit name, Android DocumentsContract,
    then URI tail. False only when no usable name can be found. */
 bool AndroidData_ResolveDocumentName(const char *uri, const char *display_name,
