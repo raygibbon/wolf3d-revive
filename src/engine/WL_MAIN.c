@@ -8,6 +8,7 @@
 #include "ID_CA.h"
 #include "ID_IN.h"
 #include "ID_VH.h"
+#include "WL_UI_CANVAS.h"
 #include "ID_US_1.h"
 #include "WL_DEF.h"
 #include "WL_SAVE.h"
@@ -189,6 +190,7 @@ bool DemoLoopSignon(const char *path,uint64_t ticks)
         return CA_Fail("Sign-on image must contain exactly 64000 indexed pixels");
     signon_return=state;
     memcpy(framebuffer,pixels,sizeof(pixels));
+    W3R_UiCanvasInvalidateBase();
     /* WL_MENU.C IntroScreen hardware boxes: fill supported virtual devices
        at the original coordinates. No conventional/EMS/XMS inventory exists. */
     if(startup_mouse) VWB_Bar(164,82,12,2,14);

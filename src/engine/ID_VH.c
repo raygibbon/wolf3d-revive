@@ -2,6 +2,7 @@
 /* ID_VH.C drawing/measurement: original planar pictures and row-major fonts. */
 #include "ID_VH.h"
 #include "ID_CA.h"
+#include "WL_UI_CANVAS.h"
 #include <limits.h>
 #include <string.h>
 int px, py, fontnumber;
@@ -31,14 +32,24 @@ bool VWB_DrawPic(int x, int y, int chunk)
     if (!CA_CacheGrChunk(chunk)) return false;
     pictabletype pic = pictable[chunk - STARTPICS];
     x &= ~7; /* Original buffered picture alignment, ID_VH.C. */
-    return VL_MemToScreen(grsegs[chunk], grsizes[chunk], pic.width, pic.height, x, y) ||
-           CA_Fail("Malformed picture dimensions/length or drawing bounds");
+    if (!VL_MemToScreen(grsegs[chunk], grsizes[chunk], pic.width, pic.height, x, y))
+        return CA_Fail("Malformed picture dimensions/length or drawing bounds");
+    if (W3R_UiCanvasEnabled()) {
+        (void)W3R_UiCanvasEnsureBase(framebuffer);
+        if (!W3R_UiCanvasBlitPlanar(grsegs[chunk], grsizes[chunk], pic.width, pic.height, x, y))
+            return CA_Fail("Malformed picture dimensions/length or drawing bounds");
+    }
+    return true;
 }
 
 void VWB_Bar(int x, int y, int width, int height, w3r_byte color)
 {
     if (width <= 0 || height <= 0 || x < 0 || y < 0 || x > 320 - width || y > 200 - height) return;
     for (int row = y; row < y + height; ++row) memset(framebuffer + row * 320 + x, color, (size_t)width);
+    if (W3R_UiCanvasEnabled()) {
+        (void)W3R_UiCanvasEnsureBase(framebuffer);
+        W3R_UiCanvasFillLegacy(x, y, width, height, color);
+    }
 }
 void VWB_Hlin(int x1, int x2, int y, w3r_byte color) { if (x1 >= 0 && x2 >= x1 && x2 < 320) VWB_Bar(x1, y, x2 - x1 + 1, 1, color); }
 void VWB_Vlin(int y1, int y2, int x, w3r_byte color) { if (y1 >= 0 && y2 >= y1 && y2 < 200) VWB_Bar(x, y1, 1, y2 - y1 + 1, color); }
@@ -61,14 +72,20 @@ bool VW_DrawPropString(const char *text)
     if (!VW_MeasurePropString(text, &width, &height)) return false;
     if (px < -32000 || px > 32000 || py < -200 || py > 200) return CA_Fail("Text origin out of bounds");
     const w3r_byte *font = grsegs[STARTFONT + fontnumber];
+    bool enhanced = W3R_UiCanvasEnabled();
+    if (enhanced && !W3R_UiCanvasEnsureBase(framebuffer)) return false;
     for (const unsigned char *s = (const unsigned char *)text; *s; ++s) {
         int step = font[514 + *s];
         if (!step) continue;
         const w3r_byte *source = font + LE16(font + 2 + (size_t)*s * 2);
         for (int y = 0; y < height; ++y)
-            for (int x = 0; x < step; ++x)
-                if (px + x >= 0 && px + x < 320 && py + y >= 0 && py + y < 200 && source[y * step + x])
-                    framebuffer[(py + y) * 320 + px + x] = fontcolor;
+            for (int x = 0; x < step; ++x) {
+                if (px + x < 0 || px + x >= 320 || py + y < 0 || py + y >= 200 ||
+                    !source[y * step + x]) continue;
+                framebuffer[(py + y) * 320 + px + x] = fontcolor;
+                if (enhanced)
+                    W3R_UiCanvasFillDesign((px + x) * 2, (py + y) * 2, 2, 2, fontcolor);
+            }
         px += step;
     }
     return true;

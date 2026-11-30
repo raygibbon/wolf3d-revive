@@ -245,6 +245,12 @@ static void Apply(const record *records,unsigned count)
             if(render->type==STRING && !strcmp(render->text,"high_resolution")) d.high_resolution=true;
             else if(render->type!=STRING || strcmp(render->text,"original")) Warn("display","renderer");
         }
+        d.enhanced_ui=false;
+        const record *interface_mode=Find(records,count,"display","interface");
+        if(interface_mode) {
+            if(interface_mode->type==STRING && !strcmp(interface_mode->text,"enhanced")) d.enhanced_ui=true;
+            else if(interface_mode->type!=STRING || strcmp(interface_mode->text,"classic")) Warn("display","interface");
+        }
         d.render_width=Number(Find(records,count,"display","render_width"),640,640,1920);
         d.render_height=Number(Find(records,count,"display","render_height"),480,480,1080);
         if(!((d.render_width==640 && d.render_height==480) || (d.render_width==1280 && d.render_height==720) || (d.render_width==1920 && d.render_height==1080))) { d.render_width=640;d.render_height=480;Warn("display","render_width/render_height"); }
@@ -328,7 +334,7 @@ bool Config_Save(const char *dir)
             if(!Append(out,&n,"bind_%u_%u = %u\n",a,slot,p.binding[a][slot])) return Error("Configuration output overflow");
     }
     unsigned music,effects;bool music_on,effects_on;SD_GetSettings(&music,&effects,&music_on,&effects_on);
-    if(!Append(out,&n,"\n[audio]\nmusic_volume = %u\neffects_volume = %u\nmusic_enabled = %s\neffects_enabled = %s\n\n[display]\nfullscreen = %s\ninteger_scaling = %s\nwindow_width = %d\nwindow_height = %d\nrenderer = \"%s\"\nrender_width = %u\nrender_height = %u\n",music,effects,music_on?"true":"false",effects_on?"true":"false",d.fullscreen?"true":"false",d.integer?"true":"false",d.width,d.height,d.high_resolution?"high_resolution":"original",d.render_width,d.render_height)) return Error("Configuration output overflow");
+    if(!Append(out,&n,"\n[audio]\nmusic_volume = %u\neffects_volume = %u\nmusic_enabled = %s\neffects_enabled = %s\n\n[display]\nfullscreen = %s\ninteger_scaling = %s\nwindow_width = %d\nwindow_height = %d\nrenderer = \"%s\"\ninterface = \"%s\"\nrender_width = %u\nrender_height = %u\n",music,effects,music_on?"true":"false",effects_on?"true":"false",d.fullscreen?"true":"false",d.integer?"true":"false",d.width,d.height,d.high_resolution?"high_resolution":"original",d.enhanced_ui?"enhanced":"classic",d.render_width,d.render_height)) return Error("Configuration output overflow");
     static const char *const ratios[]={"auto","4:3","16:9","16:10","21:9","32:9"};
     if(!Append(out,&n,"render_auto = %s\nvsync = %s\nfilter = \"%s\"\naspect_ratio = \"%s\"\nsmooth_rendering = %s\n\n[classic]\nview_size = %u\n",d.render_auto?"true":"false",d.vsync?"true":"false",d.linear?"linear":"nearest",ratios[d.aspect<6?d.aspect:0],d.smooth?"true":"false",ViewSize())) return Error("Configuration output overflow");
     touch_config touch;TouchConfig_Get(&touch);

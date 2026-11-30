@@ -38,8 +38,8 @@ static bool Draw(const display_settings *s)
     fontnumber=1;fontcolor=TEXTCOLOR;int w,h;
     if(!VW_MeasurePropString("Display",&w,&h) || !Text((320-w)/2,14,"Display")) return false;
     fontnumber=0;
-    static const char *const labels[]={"Fullscreen","Menu scaling","Window size","3D renderer","Internal 3D size","Gameplay aspect","VSync","Texture filter","Smooth rendering","Reset defaults"};
-    for(unsigned i=0;i<10;++i) {
+    static const char *const labels[]={"Fullscreen","Menu scaling","Window size","3D renderer","Internal 3D size","Gameplay aspect","VSync","Texture filter","Smooth rendering","Reset defaults","Interface"};
+    for(unsigned i=0;i<11;++i) {
         char value[40];fontcolor=i==selected?HIGHLIGHT:TEXTCOLOR;
         if(i==0) (void)snprintf(value,sizeof(value),"%s",s->pending?"Switching...":s->fullscreen?"On":"Off");
         else if(i==1) (void)snprintf(value,sizeof(value),"%s",s->integer?"Integer":"Fit");
@@ -51,6 +51,7 @@ static bool Draw(const display_settings *s)
         else if(i==6) (void)snprintf(value,sizeof(value),"%s",s->vsync?"On":"Off");
         else if(i==7) (void)snprintf(value,sizeof(value),"%s",s->linear?"Linear":"Nearest");
         else if(i==8) (void)snprintf(value,sizeof(value),"%s",s->smooth?"On":"Off");
+        else if(i==10) (void)snprintf(value,sizeof(value),"%s",s->enhanced_ui?"Enhanced":"Classic");
         else (void)snprintf(value,sizeof(value),"Enter");
         if(!Text(56,39+(int)i*11,labels[i]) || !Text(176,39+(int)i*11,value)) return false;
     }
@@ -69,7 +70,7 @@ int HandleDisplayMenu(void)
     display_settings s;if(!Display_Available() || !Get(&s)) return -1;
     bool up=IN_ConsumePress(sc_UpArrow),down=IN_ConsumePress(sc_DownArrow);
     bool left=IN_ConsumePress(sc_LeftArrow),right=IN_ConsumePress(sc_RightArrow),enter=IN_ConsumePress(sc_Enter);
-    if(up || down) selected=(selected+(up?9U:1U))%10U;
+    if(up || down) selected=(selected+(up?10U:1U))%11U;
     if((left || right || enter) && !s.pending) {
         if(selected==0) s.fullscreen=!s.fullscreen;
         else if(selected==1) s.integer=!s.integer;
@@ -84,7 +85,8 @@ int HandleDisplayMenu(void)
         else if(selected==6) s.vsync=!s.vsync;
         else if(selected==7) s.linear=!s.linear;
         else if(selected==8) s.smooth=!s.smooth;
-        else if(enter) { s.smooth=false;s.fullscreen=s.integer=s.high_resolution=s.render_auto=s.vsync=s.linear=false;s.aspect=0;s.scale=3;s.render_width=640;s.render_height=480; }
+        else if(selected==10) s.enhanced_ui=!s.enhanced_ui;
+        else if(enter) { s.smooth=false;s.fullscreen=s.integer=s.high_resolution=s.enhanced_ui=s.render_auto=s.vsync=s.linear=false;s.aspect=0;s.scale=3;s.render_width=640;s.render_height=480; }
         (void)Set(&s);if(!Get(&s)) return -1;
     }
     if(up || down || left || right || enter || memcmp(&previous,&s,sizeof(s))) {

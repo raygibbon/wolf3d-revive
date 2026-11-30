@@ -21,6 +21,8 @@ void VL_TestDisplayFailure(unsigned operation); /* 1 fullscreen, 2 scaling, 3 si
 void VL_TestExpireDisplayRequest(void);
 /* Game presentation cache after the independent overlay composition pass. */
 void VL_TestAppliedPresentation(int *width,int *height,int *mode);
+void VL_TestUICanvasEnabled(bool enabled);
+uint64_t VL_TestUICanvasUploads(void);
 #endif
 uint64_t VL_GetTicks70(void);
 /* Android lifecycle: true between background and foreground events. */

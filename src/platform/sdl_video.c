@@ -15,6 +15,7 @@
 #include "engine/WL_SAVE.h"
 #include "engine/WL_DEMO.h"
 #include "engine/WL_PROFILE.h"
+#include "engine/WL_UI_CANVAS.h"
 #include "engine/game_identity.h"
 #include "engine/game_context.h"
 #include <stdlib.h>
@@ -28,11 +29,15 @@ static SDL_Window *window;
 static const game_context_t *vl_active_context = NULL;
 static SDL_Renderer *renderer;
 static SDL_Texture *texture;
+static SDL_Texture *ui_texture;
 static w3r_byte rgba[VL_PIXELS * 4], last_frame[VL_PIXELS], last_palette[768];
+static w3r_byte ui_rgba[W3R_UI_CANVAS_PIXELS * 4], ui_palette[768];
+static uint64_t ui_canvas_serial,ui_uploads;
+static bool ui_uploaded;
 static bool Fail(unsigned operation);
 typedef struct { SDL_Texture *texture;w3r_byte *pixels,*rgba;wl_render_target target; } high_surface;
 static high_surface high;
-static bool high_resolution,render_auto,vsync,linear,smooth;
+static bool high_resolution,enhanced_ui,render_auto,vsync,linear,smooth;
 
 static uint64_t present_ns;
 static bool high_smooth;
@@ -55,6 +60,8 @@ static uint64_t surface_creations;
 void VL_TestDesktopSize(unsigned w,unsigned h) { test_desktop_w=w;test_desktop_h=h;auto_retry=0; }
 uint64_t VL_TestSurfaceCreations(void) { return surface_creations; }
 SDL_Texture *VL_TestSceneTexture(void) { return high.texture; }
+void VL_TestUICanvasEnabled(bool enabled) { enhanced_ui=enabled;ui_uploaded=false; }
+uint64_t VL_TestUICanvasUploads(void) { return ui_uploads; }
 #endif
 static bool RenderSize(bool automatic,unsigned *w,unsigned *h)
 {
@@ -147,12 +154,12 @@ static bool SDLCALL LifecycleWatch(void *userdata, SDL_Event *event)
     }
     return true;
 }
-#ifdef __ANDROID__
 static bool MenuLikeState(void)
 {
     ui_state state=DemoLoopState();
     return state!=UI_GAME && state!=UI_DEMO && state!=UI_DONE;
 }
+#ifdef __ANDROID__
 /* Finger positions and SDL_RenderCoordinatesFromWindow both use window
    coordinates, so the safe area is applied in that same space. */
 static void UpdateTouchLayout(void)
@@ -199,7 +206,15 @@ static void ConsumeMenuTap(void)
     int ww=0,wh=0;float x=0.0f,y=0.0f;
     if(!window || !SDL_GetWindowSize(window,&ww,&wh) || ww<1 || wh<1 ||
        !SDL_RenderCoordinatesFromWindow(renderer,(float)ww*nx,(float)wh*ny,&x,&y)) return;
-    VirtualInput_HandleTap((int)x,(int)y);
+    int lw=applied_w,lh=applied_h;
+    SDL_RendererLogicalPresentation mode=applied_mode;
+    if(lw<1 || lh<1 || !SDL_GetRenderLogicalPresentation(renderer,&lw,&lh,&mode)) return;
+    /* SDL owns the physical window -> logical step. The shared transform owns
+       logical -> original framebuffer, for both Classic 320x240 and Enhanced
+       640x480 presented canvases. */
+    int legacy_x=0,legacy_y=0;
+    if(!W3R_UiLogicalToLegacy((int)x,(int)y,lw,lh,enhanced_ui&&MenuLikeState(),&legacy_x,&legacy_y)) return;
+    VirtualInput_HandleTap(legacy_x,legacy_y);
 }
 #endif
 static bool Fullscreen(void) { return window && (SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN)!=0; }
@@ -223,6 +238,7 @@ static bool ApplyPresentation(void)
     int lw=320,lh=240;
     bool world=high_resolution && WorldPresentation();
     if(world && high_scene.width) { lw=(int)high_scene.width;lh=(int)high_scene.height; }
+    else if(enhanced_ui && MenuLikeState()) { lw=W3R_UI_PRESENT_4X3_W;lh=W3R_UI_PRESENT_4X3_H; }
     /* Integer scaling belongs to the DOS canvas. Enhanced scenes fit the
        output independently, even when the menu uses integer scaling. */
     SDL_RendererLogicalPresentation mode=!world && integer_scale && w>=lw && h>=lh?
@@ -236,6 +252,7 @@ static bool SettingsFailure(high_surface *candidate)
     char saved[160];(void)SDL_strlcpy(saved,SDL_GetError(),sizeof(saved));
     (void)SDL_SetRenderVSync(renderer,vsync?1:0);
     (void)SDL_SetTextureScaleMode(texture,linear?SDL_SCALEMODE_LINEAR:SDL_SCALEMODE_NEAREST);
+    if(ui_texture) (void)SDL_SetTextureScaleMode(ui_texture,linear?SDL_SCALEMODE_LINEAR:SDL_SCALEMODE_NEAREST);
     if(high.texture) (void)SDL_SetTextureScaleMode(high.texture,linear?SDL_SCALEMODE_LINEAR:SDL_SCALEMODE_NEAREST);
     FreeHigh(candidate);(void)SDL_SetError("%s",saved);return DisplayError();
 }
@@ -269,7 +286,8 @@ bool VL_DisplayGet(display_settings *s)
     if(!window || !renderer || !s) return false;
     RefreshDisplay();memset(s,0,sizeof(*s));s->fullscreen=Fullscreen();s->integer=integer_scale;s->pending=pending;
     s->width=window_w;s->height=window_h;
-    s->high_resolution=high_resolution;s->render_width=render_width;s->render_height=render_height;
+    s->high_resolution=high_resolution;s->enhanced_ui=enhanced_ui;
+    s->render_width=render_width;s->render_height=render_height;
     s->render_auto=render_auto;s->aspect=aspect;s->vsync=vsync;s->linear=linear;s->smooth=smooth;
     for(unsigned i=1;i<=5;++i) if(window_w==(int)i*320 && window_h==(int)i*240) s->scale=i;
     if(!SDL_GetRenderOutputSize(renderer,&s->pixel_width,&s->pixel_height)) return false;
@@ -296,16 +314,18 @@ bool VL_DisplaySet(const display_settings *s)
     if(s->vsync!=vsync && (Fail(7) || !SDL_SetRenderVSync(renderer,s->vsync?1:0))) { return SettingsFailure(&candidate); }
     SDL_ScaleMode filter=s->linear?SDL_SCALEMODE_LINEAR:SDL_SCALEMODE_NEAREST;
     if(Fail(8) || !SDL_SetTextureScaleMode(texture,filter) ||
+       (ui_texture && !SDL_SetTextureScaleMode(ui_texture,filter)) ||
        (high.texture && !SDL_SetTextureScaleMode(high.texture,filter)) ||
        (candidate.texture && !SDL_SetTextureScaleMode(candidate.texture,filter))) {
         (void)SDL_SetRenderVSync(renderer,vsync?1:0);
         (void)SDL_SetTextureScaleMode(texture,linear?SDL_SCALEMODE_LINEAR:SDL_SCALEMODE_NEAREST);
+        if(ui_texture) (void)SDL_SetTextureScaleMode(ui_texture,linear?SDL_SCALEMODE_LINEAR:SDL_SCALEMODE_NEAREST);
         if(high.texture) (void)SDL_SetTextureScaleMode(high.texture,linear?SDL_SCALEMODE_LINEAR:SDL_SCALEMODE_NEAREST);
         return SettingsFailure(&candidate);
     }
-    RememberWindow();bool old_integer=integer_scale;
-    integer_scale=s->integer;
-    if(!ApplyPresentation()) { integer_scale=old_integer;return SettingsFailure(&candidate); }
+    RememberWindow();bool old_integer=integer_scale,old_enhanced_ui=enhanced_ui;
+    integer_scale=s->integer;enhanced_ui=s->enhanced_ui;
+    if(!ApplyPresentation()) { integer_scale=old_integer;enhanced_ui=old_enhanced_ui;return SettingsFailure(&candidate); }
     int old_w=window_w,old_h=window_h;
     if(s->scale) { window_w=(int)s->scale*320;window_h=(int)s->scale*240; }
     else { window_w=s->width;window_h=s->height; }
@@ -313,14 +333,14 @@ bool VL_DisplaySet(const display_settings *s)
         IN_SDLCapture(window,false,false);IN_SDLDiscardInput();
         bool denied=Fail(4);
         if(Fail(1) || (!denied && ((s->fullscreen && !SDL_SetWindowFullscreenMode(window,NULL)) || !SDL_SetWindowFullscreen(window,s->fullscreen)))) {
-            window_w=old_w;window_h=old_h;integer_scale=old_integer;
+            window_w=old_w;window_h=old_h;integer_scale=old_integer;enhanced_ui=old_enhanced_ui;
             char error[160];(void)SDL_strlcpy(error,SDL_GetError(),sizeof(error));
             (void)ApplyPresentation();(void)SDL_SetError("%s",error);return SettingsFailure(&candidate);
         }
         pending=true;target=s->fullscreen;restore_size=!target;request_deadline=SDL_GetTicks()+3000;
     } else if(!Fullscreen() && (window_w!=old_w || window_h!=old_h)) {
         if(!WindowSize(window_w,window_h)) {
-            window_w=old_w;window_h=old_h;integer_scale=old_integer;
+            window_w=old_w;window_h=old_h;integer_scale=old_integer;enhanced_ui=old_enhanced_ui;
             char error[160];(void)SDL_strlcpy(error,SDL_GetError(),sizeof(error));
             (void)ApplyPresentation();(void)SDL_SetError("%s",error);return SettingsFailure(&candidate);
         }
@@ -330,6 +350,7 @@ bool VL_DisplaySet(const display_settings *s)
     if(replace) { FreeHigh(&high);high=candidate; }
     if(!s->high_resolution) FreeHigh(&high);
     if(replace || high_resolution!=s->high_resolution || aspect!=s->aspect || render_auto!=s->render_auto || smooth!=s->smooth) high_uploaded=false;
+    if(enhanced_ui!=old_enhanced_ui) ui_uploaded=false;
     high_resolution=s->high_resolution;render_width=rw;render_height=rh;
     aspect=s->aspect;render_auto=s->render_auto;vsync=s->vsync;linear=s->linear;smooth=s->smooth;auto_retry=0;
     display_error[0]=0;return true;
@@ -372,7 +393,9 @@ void VL_Shutdown(void)
 #ifdef WOLF3D_DISPLAY_TEST
     test_desktop_w=test_desktop_h=0;surface_creations=0;
 #endif
-    present_ns=0;high_uploads=0;smooth=high_smooth=false;FreeHigh(&high);high_resolution=high_uploaded=render_auto=vsync=linear=false;aspect=0;high_scene=(wl_rectangle){0};render_width=640;render_height=480;
+    present_ns=0;high_uploads=ui_uploads=0;smooth=high_smooth=false;FreeHigh(&high);high_resolution=high_uploaded=render_auto=vsync=linear=false;enhanced_ui=false;ui_uploaded=false;ui_canvas_serial=0;aspect=0;high_scene=(wl_rectangle){0};render_width=640;render_height=480;
+    W3R_UiCanvasReset();
+    SDL_DestroyTexture(ui_texture); ui_texture = NULL;
     SDL_DestroyTexture(texture); texture = NULL;
     SDL_DestroyRenderer(renderer); renderer = NULL;
     SDL_DestroyWindow(window); window = NULL;
@@ -418,7 +441,11 @@ bool VL_StartupWithContext(const game_context_t *ctx)
     if (!renderer) goto failed;
     texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32,
                                 SDL_TEXTUREACCESS_STREAMING, W3R_SCREEN_WIDTH, W3R_SCREEN_HEIGHT);
-    if (!texture || !SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST) ||
+    if (!texture || !SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST)) goto failed;
+    ui_texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32,
+                                   SDL_TEXTUREACCESS_STREAMING,
+                                   W3R_UI_DESIGN_W, W3R_UI_DESIGN_H);
+    if (!ui_texture || !SDL_SetTextureScaleMode(ui_texture, SDL_SCALEMODE_NEAREST) ||
         !ApplyPresentation()) goto failed;
     /* Editor bridge is inert on desktop because the extra menu rows are
        compiled out; registering it here keeps the engine SDL-independent. */
@@ -481,6 +508,9 @@ static bool VL_DrawScreen(void)
     if (!renderer || !texture) return false;
     bool changed=!uploaded || memcmp(last_frame,framebuffer,VL_PIXELS) || memcmp(last_palette,palette,768);
     bool world=WorldPresentation();
+    bool ui_canvas=enhanced_ui && !world && MenuLikeState();
+    W3R_UiCanvasSetEnabled(ui_canvas);
+    if(ui_canvas && !W3R_UiCanvasEnsureBase(framebuffer)) return false;
     if(high_resolution && world) {
         unsigned tw=render_width,th=render_height;
         if(!RenderSize(render_auto,&tw,&th)) { (void)DisplayError();tw=high.target.width;th=high.target.height; }
@@ -541,6 +571,12 @@ static bool VL_DrawScreen(void)
         memcpy(last_frame,framebuffer,VL_PIXELS); memcpy(last_palette,palette,768);
         uploaded = true; ++uploads;
     }
+    if(ui_canvas && (!ui_uploaded || W3R_UiCanvasSerial()!=ui_canvas_serial ||
+                     memcmp(ui_palette,palette,768))) {
+        if(!ui_texture || !W3R_UiCanvasConvertRGBA(palette,ui_rgba,sizeof(ui_rgba)) ||
+           !SDL_UpdateTexture(ui_texture,NULL,ui_rgba,W3R_UI_DESIGN_W*4)) return false;
+        ui_canvas_serial=W3R_UiCanvasSerial();memcpy(ui_palette,palette,768);ui_uploaded=true;++ui_uploads;
+    }
     int w,h;if(!SDL_GetRenderOutputSize(renderer,&w,&h)) return false;
     if(!SDL_SetRenderDrawColor(renderer,0,0,0,255) || !SDL_RenderClear(renderer)) return false;
     if(w<4 || h<3) return true;
@@ -548,6 +584,7 @@ static bool VL_DrawScreen(void)
         SDL_FRect src={(float)high_scene.x,(float)high_scene.y,(float)high_scene.width,(float)high_scene.height};
         return SDL_RenderTexture(renderer,high.texture,&src,NULL);
     }
+    if(ui_canvas) return SDL_RenderTexture(renderer,ui_texture,NULL,NULL);
     return SDL_RenderTexture(renderer,texture,NULL,NULL);
 }
 
@@ -619,13 +656,17 @@ bool VL_Capture(const char *path)
 static void ResetRenderTargets(void)
 {
     if(texture) { SDL_DestroyTexture(texture);texture=NULL; }
-    uploaded=false;
+    if(ui_texture) { SDL_DestroyTexture(ui_texture);ui_texture=NULL; }
+    uploaded=false;ui_uploaded=false;
     FreeHigh(&high);high_uploaded=false;auto_retry=0;
     applied_mode=SDL_LOGICAL_PRESENTATION_DISABLED;applied_w=applied_h=0;
     if(renderer) {
         texture=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STREAMING,
                                   W3R_SCREEN_WIDTH,W3R_SCREEN_HEIGHT);
         if(!texture) (void)DisplayError();
+        ui_texture=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STREAMING,
+                                     W3R_UI_DESIGN_W,W3R_UI_DESIGN_H);
+        if(!ui_texture || !SDL_SetTextureScaleMode(ui_texture,linear?SDL_SCALEMODE_LINEAR:SDL_SCALEMODE_NEAREST)) (void)DisplayError();
     }
 }
 

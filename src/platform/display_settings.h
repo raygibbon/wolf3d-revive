@@ -5,6 +5,8 @@
 typedef struct {
     bool fullscreen,integer,pending;
     bool high_resolution;
+    /* Interface presentation is independent of the world rendering target. */
+    bool enhanced_ui;
     unsigned render_width,render_height;
     bool render_auto,vsync,linear,smooth;
     unsigned aspect; /* 0 Auto, 1 4:3, 2 16:9, 3 16:10, 4 21:9, 5 32:9. */

@@ -44,10 +44,10 @@ class ConfigTests(unittest.TestCase):
         self.write('[controls]\npreset="unknown"\nmouse_sensitivity=999\nmouse_enabled="false"\n[audio]\nmusic_volume=-1\neffects_volume=101\neffects_enabled=0\n[display]\nwindow_width=0\nwindow_height=999999\n[classic]\nview_size=3\n')
         s=self.run_config();self.assertEqual(s['result'],1);self.assertEqual((s['preset'],s['music'],s['effects'],s['view'],s['width'],s['height']),(0,70,85,15,960,720));self.assertTrue(s['effects_on'])
     def test_visual_settings_and_invalid_values(self):
-        self.write('[display]\nrenderer="high_resolution"\nrender_auto=true\nrender_width=1920\nrender_height=1080\naspect_ratio="32:9"\nfilter="linear"\nsmooth_rendering=true\nvsync=true\n')
-        s=self.run_config();self.assertEqual((s['high_resolution'],s['render_auto'],s['render_width'],s['render_height'],s['aspect'],s['linear'],s['smooth']),(1,1,1920,1080,5,1,1))
-        self.write('[display]\nrenderer="invalid"\nrender_auto=1\nrender_width=1234\nrender_height=999\naspect_ratio="0:0"\nfilter="cubic"\nsmooth_rendering="yes"\nvsync="yes"\n')
-        s=self.run_config();self.assertEqual((s['high_resolution'],s['render_auto'],s['render_width'],s['render_height'],s['aspect'],s['linear'],s['vsync'],s['smooth']),(0,0,640,480,0,0,0,0))
+        self.write('[display]\nrenderer="high_resolution"\ninterface="enhanced"\nrender_auto=true\nrender_width=1920\nrender_height=1080\naspect_ratio="32:9"\nfilter="linear"\nsmooth_rendering=true\nvsync=true\n')
+        s=self.run_config();self.assertEqual((s['high_resolution'],s['enhanced_ui'],s['render_auto'],s['render_width'],s['render_height'],s['aspect'],s['linear'],s['smooth']),(1,1,1,1920,1080,5,1,1))
+        self.write('[display]\nrenderer="invalid"\ninterface="invalid"\nrender_auto=1\nrender_width=1234\nrender_height=999\naspect_ratio="0:0"\nfilter="cubic"\nsmooth_rendering="yes"\nvsync="yes"\n')
+        s=self.run_config();self.assertEqual((s['high_resolution'],s['enhanced_ui'],s['render_auto'],s['render_width'],s['render_height'],s['aspect'],s['linear'],s['vsync'],s['smooth']),(0,0,0,640,480,0,0,0,0))
 
     defaults={'visibility':0,'style':0,'opacity':25,'size':100,'deadzone':15,'sensitivity':10,'invert':0,'scale':100,
               'controls':[[150,640,100],[890,850,100],[680,880,100],[400,910,100],[940,80,100]]}
@@ -105,7 +105,7 @@ class ConfigTests(unittest.TestCase):
     def test_profile_switch_and_explicit_reset(self): self.run_config('profiles')
     def test_roundtrip_and_complete_schema(self):
         s=self.run_config('roundtrip');self.assertTrue(s['fullscreen']);self.assertTrue(s['integer']);self.assertEqual((s['width'],s['height']),(1000,600))
-        parsed=tomllib.loads(self.path.read_text());self.assertEqual(parsed['schema_version'],1);self.assertEqual(parsed['classic_controls']['bind_0_0'],8);self.assertEqual(parsed['modern_controls']['bind_0_0'],22)
+        parsed=tomllib.loads(self.path.read_text());self.assertEqual(parsed['schema_version'],1);self.assertEqual(parsed['classic_controls']['bind_0_0'],8);self.assertEqual(parsed['modern_controls']['bind_0_0'],22);self.assertEqual(parsed['display']['interface'],'classic')
         self.assertEqual(parsed['touch']['style'],'classic');self.assertIn('weapon_x',parsed['touch']);self.assertNotIn('weapon_prev_x',parsed['touch'])
         self.write('[display]\nwindow_width=1\nwindow_height=1\ninteger_scaling=true');tiny=self.run_config();self.assertEqual((tiny['width'],tiny['height'],tiny['integer']),(1,1,1))
     def test_window_aspects_survive_restart(self):

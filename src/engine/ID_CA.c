@@ -4,6 +4,7 @@
    All disk integers are read explicitly; no far pointers or node fixups. */
 #include "ID_CA.h"
 #include "ID_VL.h"
+#include "WL_UI_CANVAS.h"
 #include "ID_MAP.h"
 #include "ID_PM.h"
 #include "platform/data_file.h"
@@ -368,5 +369,8 @@ bool CA_CacheScreen(int chunk)
     if (!CA_CacheGrChunk(chunk)) return false;
     if (!VL_MemToScreen(grsegs[chunk], grsizes[chunk], W3R_SCREEN_WIDTH, W3R_SCREEN_HEIGHT, 0, 0))
         return CA_Fail("Invalid full-screen graphics chunk length");
+    /* Full-screen art bypasses the primitive layer; refresh the enhanced
+       canvas base before the next menu/title primitive draws over it. */
+    W3R_UiCanvasInvalidateBase();
     return true;
 }
