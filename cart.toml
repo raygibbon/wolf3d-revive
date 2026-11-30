@@ -31,12 +31,55 @@ backend = "sdl-renderer"
 enabled = true
 path = "vendor/SDL"
 linkage = "shared"
+# Official SDL3 Android AAR from the sibling CART development checkout.
+# CART copies it into the generated Gradle project and exposes its Prefab module.
+android_aar = "../cart/vendor/SDL/build-android/SDL3.aar"
 
 # Optional reuse of the existing sibling CART development dependency.
 # Default builds use your own SDL3 SDK at vendor/SDL; this profile downloads nothing.
 [profile.cart-sdl.deps.sdl3]
 path = "../cart/vendor/SDL"
 linkage = "static"
+android_aar = "../cart/vendor/SDL/build-android/SDL3.aar"
+
+# Android is an additional CART target, not a second source tree. The same
+# src/ files and C11 engine are compiled by generated Gradle/CMake.
+[android]
+package = "com.gibbyte.wolf3drevive"
+app_name = "Wolf3D Revive"
+version_code = 1
+version_name = "0.1.0"
+min_sdk = 24
+target_sdk = 36
+install_location = "auto"
+abi = ["arm64-v8a"]
+gles_version = "0x00030000"
+gles_required = false
+activity = "SDLActivity"
+orientation = "landscape"
+config_changes = ["orientation", "screenSize", "smallestScreenSize", "keyboardHidden", "layoutDirection", "uiMode"]
+app_category = "game"
+allow_backup = false
+immersive_mode = true
+edge_to_edge = true
+support_small = true
+support_normal = true
+support_large = true
+support_xlarge = true
+resizeable_activity = false
+compat_allow_restricted_resizability = true
+assets = ["assets"]
+include_dirs = ["src"]
+lib_dirs = []
+libs = []
+
+[android.icon]
+source = "assets/icon/wolf3d-revive.png"
+foreground = "assets/icon/wolf3d-revive-foreground.png"
+background_color = "#101820"
+adaptive = true
+generate_fallbacks = true
+overwrite = true
 
 # SDL's local static build reports -pthread -lm in sdl3.pc.
 # CART supplies -lm; this supplies the POSIX threading dependency.
