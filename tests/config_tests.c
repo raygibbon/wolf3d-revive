@@ -47,8 +47,8 @@ static void JSON(config_result result)
         printf("]}");
     }
     touch_config t;TouchConfig_Get(&t);
-    printf("],\"touch\":{\"visibility\":%u,\"opacity\":%u,\"size\":%u,\"deadzone\":%u,\"sensitivity\":%u,\"invert\":%d,\"scale\":%u,\"controls\":[",
-           t.visibility,t.opacity,t.size,t.deadzone,t.sensitivity,t.invert?1:0,t.scale);
+    printf("],\"touch\":{\"visibility\":%u,\"style\":%u,\"opacity\":%u,\"size\":%u,\"deadzone\":%u,\"sensitivity\":%u,\"invert\":%d,\"scale\":%u,\"controls\":[",
+           t.visibility,t.style,t.opacity,t.size,t.deadzone,t.sensitivity,t.invert?1:0,t.scale);
     for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i)
         printf("%s[%u,%u,%u]",i?",":"",t.control[i].x,t.control[i].y,t.control[i].scale);
     printf("]}}\n");
@@ -109,7 +109,8 @@ static void Display(void)
 static void Touch(void)
 {
     touch_config touch;TouchConfig_Defaults(&touch);
-    touch.visibility=TOUCH_VISIBILITY_ALWAYS;touch.opacity=42;touch.size=130;
+    touch.visibility=TOUCH_VISIBILITY_ALWAYS;touch.style=TOUCH_STYLE_MODERN;
+    touch.opacity=42;touch.size=130;
     touch.deadzone=55;touch.sensitivity=17;touch.invert=true;touch.scale=120;
     touch.control[TOUCH_LAYOUT_MOVE].x=175;
     touch.control[TOUCH_LAYOUT_MOVE].y=625;
@@ -121,7 +122,7 @@ static void Touch(void)
     touch_config cleared;TouchConfig_Defaults(&cleared);
     CHECK(TouchConfig_Set(&cleared));CHECK(Config_Load(directory)==CONFIG_LOADED);
     TouchConfig_Get(&touch);
-    CHECK(touch.scale==120 && touch.control[TOUCH_LAYOUT_MOVE].x==175 &&
+    CHECK(touch.style==TOUCH_STYLE_MODERN && touch.scale==120 && touch.control[TOUCH_LAYOUT_MOVE].x==175 &&
           touch.control[TOUCH_LAYOUT_MOVE].y==625 && touch.control[TOUCH_LAYOUT_MOVE].scale==115 &&
           touch.control[TOUCH_LAYOUT_MENU].x==925);
     JSON(CONFIG_LOADED);

@@ -305,7 +305,8 @@ static void Virtual(void)
 static int TurnDrag(int w,int h,unsigned finger,float start_x,unsigned steps,float step,bool invert)
 {
     touch_config config=DefaultTouch();
-    config.visibility=TOUCH_VISIBILITY_ALWAYS;config.sensitivity=1;config.invert=invert;
+    config.visibility=TOUCH_VISIBILITY_ALWAYS;config.style=TOUCH_STYLE_MODERN;
+    config.sensitivity=1;config.invert=invert;
     CHECK(TouchConfig_Set(&config));
     TouchOverlay_SetLayout(w,h,0,0,w,h);TouchOverlay_SetMenuMode(false);
     TouchOverlay_SetControllerCount(0);TouchOverlay_ClearAll();CT_Clear();
@@ -348,6 +349,30 @@ static void Overlay(void)
     int inverted=TurnDrag(960,720,1,0.60f,20,0.004f,true);
     CHECK(split==19 && single==19 && wide==19 && inverted== -19);
     CHECK(TouchConfig_Set(&defaults));
+
+    /* Classic reinterpretation: the stick's horizontal axis is a held
+       proportional turn rate, not strafe and not a relative swipe. Its vertical
+       axis can still move at the same time. */
+    TouchOverlay_SetLayout(960,720,0,0,960,720);TouchOverlay_ClearAll();CT_Clear();
+    TouchOverlay_FingerDown(30,0.15f,0.64f);
+    TouchOverlay_FingerMove(30,0.25f,0.50f);
+    TouchOverlay_Pump();
+    ct_virtual_move stick;CT_VirtualMove(&stick);
+    CHECK(stick.forward>0.5f && stick.strafe==0.0f && CT_MouseTurn()==0);
+    int held=CT_VirtualTurnCounts(35);
+    CHECK(held>0 && held<=35);
+    TouchOverlay_FingerUp(30,false);TouchOverlay_Pump();
+    CHECK(CT_VirtualTurnCounts(35)==0);
+
+    /* The dead zone is radial: a short diagonal stays neutral even when its
+       horizontal component is nonzero, while a full forward stick with a small
+       horizontal component turns proportionally. */
+    TouchOverlay_FingerDown(31,0.15f,0.64f);
+    TouchOverlay_FingerMove(31,0.159f,0.628f);
+    TouchOverlay_Pump();CHECK(CT_VirtualTurnCounts(35)==0);
+    TouchOverlay_FingerMove(31,0.159f,0.516f);
+    TouchOverlay_Pump();CHECK(CT_VirtualTurnCounts(35)>0);
+    TouchOverlay_FingerUp(31,false);TouchOverlay_Pump();
 
     /* Two fingers own independent controls simultaneously. */
     TouchOverlay_SetLayout(960,720,0,0,960,720);TouchOverlay_ClearAll();CT_Clear();
@@ -410,9 +435,9 @@ static void Overlay(void)
     TouchOverlay_FingerDown(6,0.5f,0.5f);CHECK(TouchOverlay_ConsumeUI(NULL)==0);
     TouchOverlay_FingerUp(6,false);TouchOverlay_ClearAll();
     CHECK(TouchConfig_Set(&defaults));TouchOverlay_SetControllerCount(0);
-    TouchOverlay_FingerDown(7,0.40f,0.91f); /* weapon previous */
+    TouchOverlay_FingerDown(7,0.40f,0.91f); /* one forward weapon cycle */
     unsigned weapon=99;unsigned ui=TouchOverlay_ConsumeUI(&weapon);
-    CHECK((ui&W3R_UI_WEAPON_PREV)!=0 && weapon==0);
+    CHECK((ui&W3R_UI_WEAPON_NEXT)!=0 && weapon==0);
     TouchOverlay_FingerUp(7,false);
     TouchOverlay_FingerDown(8,0.94f,0.08f); /* menu edge, no weapon */
     ui=TouchOverlay_ConsumeUI(&weapon);
@@ -422,25 +447,34 @@ static void Overlay(void)
 
 static void GeometryFor(int w,int h)
 {
-    touch_config max=DefaultTouch();max.size=160;
-    CHECK(TouchConfig_Set(&max));
+    /* A global scale change must be validated as a complete layout, not one
+       control at a time. The canonical five-control layout stays reachable. */
+    touch_config scaled=DefaultTouch();scaled.scale=160;
+    CHECK(TouchConfig_Set(&scaled));
     TouchOverlay_SetLayout(w,h,0,0,w,h);TouchOverlay_SetMenuMode(false);TouchOverlay_ClearAll();
-    float tx,ty,tw,th;TouchOverlay_TurnBounds(&tx,&ty,&tw,&th);
-    CHECK(tx>=0.0f && ty>=0.0f && tx+tw<=(float)w+0.01f && ty+th<=(float)h+0.01f);
+    touch_config current;TouchConfig_Get(&current);
+    CHECK(current.scale==160 && TouchOverlay_LayoutValid(&current));
     static const int roles[]={W3R_TOUCH_MOVE,W3R_TOUCH_FIRE,W3R_TOUCH_USE,
-        W3R_TOUCH_WEAPON_PREV,W3R_TOUCH_WEAPON_NEXT,W3R_TOUCH_MENU};
-    float x[6],y[6],r[6];
-    for(unsigned i=0;i<6;++i) {
+        W3R_TOUCH_WEAPON,W3R_TOUCH_MENU};
+    float x[TOUCH_LAYOUT_COUNT],y[TOUCH_LAYOUT_COUNT],r[TOUCH_LAYOUT_COUNT];
+    for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) {
         CHECK(TouchOverlay_ControlBounds(roles[i],&x[i],&y[i],&r[i]));
         CHECK(x[i]-r[i]>= -0.01f && y[i]-r[i]>= -0.01f &&
               x[i]+r[i]<=(float)w+0.01f && y[i]+r[i]<=(float)h+0.01f);
-        /* No circular control overlaps the swipe-to-turn surface. */
-        CHECK(!(x[i]+r[i]>tx && x[i]-r[i]<tx+tw && y[i]+r[i]>ty && y[i]-r[i]<ty+th));
     }
-    for(unsigned i=0;i<6;++i) for(unsigned j=i+1;j<6;++j) {
-        float distance=sqrtf((x[i]-x[j])*(x[i]-x[j])+(y[i]-y[j])*(y[i]-y[j]));
-        CHECK(distance+0.01f>=r[i]+r[j]);
+    for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) for(unsigned j=i+1;j<TOUCH_LAYOUT_COUNT;++j) {
+        float dx=x[i]-x[j],dy=y[i]-y[j],sum=r[i]+r[j];
+        CHECK(dx*dx+dy*dy+0.01f>=sum*sum*0.5625f);
     }
+    /* An explicit overlapping snapshot is rejected without mutating live
+       settings, so editor candidates cannot rely on stale global state. */
+    touch_config overlap=current;
+    overlap.control[TOUCH_LAYOUT_FIRE].x=overlap.control[TOUCH_LAYOUT_MOVE].x;
+    overlap.control[TOUCH_LAYOUT_FIRE].y=overlap.control[TOUCH_LAYOUT_MOVE].y;
+    CHECK(!TouchOverlay_LayoutValid(&overlap));
+    touch_config live;TouchConfig_Get(&live);
+    CHECK(TouchOverlay_LayoutValid(&live) &&
+          live.control[TOUCH_LAYOUT_FIRE].x==current.control[TOUCH_LAYOUT_FIRE].x);
 }
 static void OverlayGeometry(void)
 {
@@ -514,33 +548,37 @@ static void TouchGameplay(const char *data,const char *slots)
     TouchOverlay_SetControllerCount(0);TouchOverlay_ClearAll();
     uint64_t ticks=0;
     CT_Reset(CT_CLASSIC);CHECK(GameStart(ticks));TouchArena();
-    TouchOverlay_FingerDown(1,0.60f,0.40f);
-    /* Ten sub-count pumps accumulate into one gameplay turn. Do not drain
-       CT_MouseTurn here: GameStep is the sole consumer. */
+    /* Classic stick right is a held analogue turn. Ten presentation pumps do
+       not multiply it; GameStep converts the held rate exactly once. */
+    TouchOverlay_FingerDown(1,0.15f,0.64f);
     for(unsigned i=0;i<10;++i) {
-        TouchOverlay_FingerMove(1,0.60f+0.01f*(float)(i+1),0.40f);TouchOverlay_Pump();
+        TouchOverlay_FingerMove(1,0.15f+0.01f*(float)(i+1),0.64f);TouchOverlay_Pump();
     }
     TouchOverlay_FingerUp(1,false);
     CHECK(GameStep(++ticks));CHECK(player.angle>340 && player.angle<360);
 
+    touch_config modern=DefaultTouch();modern.style=TOUCH_STYLE_MODERN;
+    CHECK(TouchConfig_Set(&modern));TouchOverlay_ClearAll();
     CT_Reset(CT_MODERN);CHECK(GameStart(ticks));TouchArena();
+    /* Modern turns only from an unoccupied gameplay-surface swipe. */
     TouchOverlay_FingerDown(2,0.60f,0.40f);
     for(unsigned i=0;i<10;++i) {
         TouchOverlay_FingerMove(2,0.60f+0.01f*(float)(i+1),0.40f);TouchOverlay_Pump();
     }
     TouchOverlay_FingerUp(2,false);
     CHECK(GameStep(++ticks));CHECK(player.angle>340 && player.angle<360);
+    CHECK(TouchConfig_Set(&defaults));TouchOverlay_ClearAll();
 
-    /* Separate fingers move, fire and turn in the same simulation tic. */
+    /* One Classic stick can move and turn while another finger fires in the
+       same simulation tic, without a strafe channel or swipe region. */
     CT_Reset(CT_CLASSIC);CHECK(GameStart(ticks));TouchArena();
     int32_t start_x=player.x;
     TouchOverlay_FingerDown(3,0.15f,0.64f);
-    TouchOverlay_FingerMove(3,0.15f,0.50f);
+    TouchOverlay_FingerMove(3,0.25f,0.50f);
     TouchOverlay_FingerDown(4,0.89f,0.85f);
-    TouchOverlay_FingerDown(5,0.60f,0.40f);
-    TouchOverlay_FingerMove(5,0.70f,0.40f);
     TouchOverlay_Pump();
-    CHECK(MovingForward() && CT_Down(CT_FIRE));
+    ct_virtual_move move;CT_VirtualMove(&move);
+    CHECK(move.forward>0.0f && move.strafe==0.0f && CT_Down(CT_FIRE));
     CHECK(GameStep(++ticks));CHECK(player.x!=start_x && player.angle>340 && player.angle<360);
     TouchOverlay_ClearAll();GameStop();CA_Shutdown();MM_Shutdown();CHECK(!MM_TotalBytes());
 }
@@ -609,10 +647,9 @@ static void TouchUse(const char *data,const char *slots)
     TouchOverlay_FingerMove(6,0.15f,0.50f);
     CHECK(TapControl(7,W3R_TOUCH_FIRE));
     CHECK(TapControl(8,W3R_TOUCH_USE));
-    float tx,ty,tw,th;TouchOverlay_TurnBounds(&tx,&ty,&tw,&th);
-    float sx=tx+tw*0.5f,sy=ty+th*0.5f;
-    TouchOverlay_FingerDown(9,sx/960.0f,sy/720.0f);
-    TouchOverlay_FingerMove(9,(sx+96.0f)/960.0f,sy/720.0f);
+    /* Keep the existing Move finger and add horizontal stick turn: no swipe
+       rectangle is needed for a simultaneous turn. */
+    TouchOverlay_FingerMove(6,0.25f,0.50f);
     TouchOverlay_Pump();
     CHECK(MovingForward() && CT_Down(CT_FIRE));
     CHECK(GameStep(++ticks));
@@ -700,14 +737,17 @@ static void TouchMenu(const char *data)
     MenuPulse(sc_Enter);     /* Android touch page */
     CHECK(DrawControlsMenu());
     MenuPulse(sc_RightArrow);                  /* Overlay = Always */
-    MenuPulse(sc_DownArrow);MenuPulse(sc_RightArrow); /* Opacity 30 */
-    MenuPulse(sc_DownArrow);MenuPulse(sc_RightArrow); /* Size 105 */
-    MenuPulse(sc_DownArrow);MenuPulse(sc_RightArrow); /* Turn speed 11 */
-    MenuPulse(sc_DownArrow);MenuPulse(sc_RightArrow); /* Dead zone 35 */
+    MenuPulse(sc_DownArrow);MenuPulse(sc_RightArrow); /* Control Style = Modern */
+    MenuPulse(sc_DownArrow);MenuPulse(sc_DownArrow);  /* skip Edit Touch Layout */
+    MenuPulse(sc_RightArrow);                         /* Opacity 30 */
+    MenuPulse(sc_DownArrow);MenuPulse(sc_RightArrow); /* Control Scale 105 */
+    MenuPulse(sc_DownArrow);MenuPulse(sc_RightArrow); /* Turn Sensitivity 11 */
+    MenuPulse(sc_DownArrow);MenuPulse(sc_RightArrow); /* Dead zone 20 */
     MenuPulse(sc_DownArrow);MenuPulse(sc_Enter);      /* Invert on */
     touch_config touch;TouchConfig_Get(&touch);
-    CHECK(touch.visibility==TOUCH_VISIBILITY_ALWAYS && touch.opacity==30 && touch.size==105 &&
-          touch.deadzone==35 && touch.sensitivity==11 && touch.invert);
+    CHECK(touch.visibility==TOUCH_VISIBILITY_ALWAYS && touch.style==TOUCH_STYLE_MODERN &&
+          touch.opacity==30 && touch.scale==105 && touch.deadzone==20 &&
+          touch.sensitivity==11 && touch.invert);
     MenuPulse(sc_Escape);MenuPulse(sc_Escape);
     CHECK(TouchConfig_Set(&defaults));
     VL_Shutdown();CA_Shutdown();MM_Shutdown();CHECK(!MM_TotalBytes());
@@ -725,7 +765,7 @@ static void LayoutEditor(const char *data)
     for(unsigned i=0;i<6;++i) MenuPulse(sc_DownArrow); /* Touch overlay row */
     MenuPulse(sc_Enter);                         /* Android touch settings */
     CHECK(DrawControlsMenu());
-    for(unsigned i=0;i<7;++i) MenuPulse(sc_DownArrow); /* Edit Touch Layout */
+    for(unsigned i=0;i<2;++i) MenuPulse(sc_DownArrow); /* Edit Touch Layout */
     MenuPulse(sc_Enter);
     CHECK(TouchEditor_Available() && TouchEditor_Active());
     CHECK(DrawControlsMenu());
@@ -789,12 +829,13 @@ static void LayoutEditor(const char *data)
     CHECK(current.control[TOUCH_LAYOUT_USE].scale==110);
 
     /* The regular touch page Reset only clears layout, not tuning. */
-    MenuPulse(sc_DownArrow);MenuPulse(sc_Enter);
+    for(unsigned i=0;i<6;++i) MenuPulse(sc_DownArrow); /* row 8: Reset */
+    MenuPulse(sc_Enter);
     TouchConfig_Get(&current);
     CHECK(SameLayout(&current,&baseline) && current.opacity==baseline.opacity+5);
 
     /* A lifecycle clear abandons an in-progress edit and restores its snapshot. */
-    MenuPulse(sc_UpArrow); /* back to Edit Touch Layout */
+    for(unsigned i=0;i<6;++i) MenuPulse(sc_UpArrow); /* back to Edit Touch Layout */
     MenuPulse(sc_Enter);CHECK(TouchEditor_Active());
     TouchEditor_Select(TOUCH_LAYOUT_USE);
     TouchEditor_Size(1);
@@ -896,6 +937,9 @@ static void UIContext(void)
     CHECK(TouchConfig_CycleVisibility(TOUCH_VISIBILITY_AUTOMATIC,1)==TOUCH_VISIBILITY_ALWAYS);
     CHECK(TouchConfig_CycleVisibility(TOUCH_VISIBILITY_ALWAYS,-1)==TOUCH_VISIBILITY_AUTOMATIC);
     CHECK(!strcmp(TouchConfig_VisibilityName(TOUCH_VISIBILITY_ALWAYS),"Always visible"));
+    CHECK(TouchConfig_CycleStyle(TOUCH_STYLE_CLASSIC,1)==TOUCH_STYLE_MODERN);
+    CHECK(TouchConfig_CycleStyle(TOUCH_STYLE_MODERN,-1)==TOUCH_STYLE_CLASSIC);
+    CHECK(!strcmp(TouchConfig_StyleName(TOUCH_STYLE_CLASSIC),"Classic"));
     config.visibility=TOUCH_VISIBILITY_ALWAYS;CHECK(TouchConfig_Set(&config));
 }
 
@@ -903,13 +947,15 @@ static void TouchSettings(const char *dir)
 {
     touch_config config;
     CHECK(VL_Startup()); /* Config_Save snapshots live display preferences */
-    config.visibility=TOUCH_VISIBILITY_ALWAYS;CHECK(TouchConfig_Set(&config));
+    config.visibility=TOUCH_VISIBILITY_ALWAYS;config.style=TOUCH_STYLE_MODERN;
+    CHECK(TouchConfig_Set(&config));
     CHECK(Config_Save(dir));
     TouchConfig_Get(&config);
-    CHECK(config.visibility==TOUCH_VISIBILITY_ALWAYS);
-    config.visibility=TOUCH_VISIBILITY_HIDDEN;CHECK(TouchConfig_Set(&config));
+    CHECK(config.visibility==TOUCH_VISIBILITY_ALWAYS && config.style==TOUCH_STYLE_MODERN);
+    config.visibility=TOUCH_VISIBILITY_HIDDEN;config.style=TOUCH_STYLE_CLASSIC;
+    CHECK(TouchConfig_Set(&config));
     CHECK(Config_Load(dir)==CONFIG_LOADED);
-    TouchConfig_Get(&config);CHECK(config.visibility==TOUCH_VISIBILITY_ALWAYS);
+    TouchConfig_Get(&config);CHECK(config.visibility==TOUCH_VISIBILITY_ALWAYS && config.style==TOUCH_STYLE_MODERN);
     VL_Shutdown();
 }
 
@@ -928,8 +974,10 @@ static void Lifecycle(void)
     SDL_Delay(40);
     CHECK(VL_GetTicksNS()==frozen_ns && VL_GetTicks70()==frozen70);
     ct_virtual_state state;memset(&state,0,sizeof(state));
-    state.deadzone=0.3f;state.move_y=1.0f;CT_VirtualSet(0,&state);
-    CHECK(MovingForward());VirtualInput_Clear();CHECK(!MovingForward());
+    state.deadzone=0.3f;state.move_y=1.0f;state.turn_rate=1.0f;
+    CT_VirtualSet(0,&state);
+    CHECK(MovingForward() && CT_VirtualTurnCounts(35)>0);
+    VirtualInput_Clear();CHECK(!MovingForward() && CT_VirtualTurnCounts(35)==0);
     memset(&event,0,sizeof(event));event.type=SDL_EVENT_DID_ENTER_FOREGROUND;
     CHECK(SDL_PushEvent(&event));SDL_PumpEvents();
     while(SDL_PollEvent(&event)) { }

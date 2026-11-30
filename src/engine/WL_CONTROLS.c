@@ -19,18 +19,32 @@ static double motion;
 static ct_virtual_state virtual_state[2];
 static bool virtual_pressed[CT_ACTIONS];
 static int virtual_weapon_cycle;
+static double turn_rate_remainder[2];
+static bool (*layout_validator)(const touch_config *);
 /* Safe-area thousandths: the same layout survived rotation, display modes and
    APK updates. A zero control scale is the legacy/default sentinel. */
 static const touch_control_layout default_layout[TOUCH_LAYOUT_COUNT]={
-    {150,640,100},{890,850,100},{680,880,100},{400,910,100},{510,910,100},{940,80,100}
+    {150,640,100},{890,850,100},{680,880,100},{400,910,100},{940,80,100}
 };
 static touch_config touch_settings={
-    TOUCH_VISIBILITY_AUTOMATIC,25,100,30,10,false,100,
-    {{150,640,100},{890,850,100},{680,880,100},{400,910,100},{510,910,100},{940,80,100}}
+    TOUCH_VISIBILITY_AUTOMATIC,TOUCH_STYLE_CLASSIC,25,100,15,10,false,100,
+    {{150,640,100},{890,850,100},{680,880,100},{400,910,100},{940,80,100}}
 };
 static const char *const visibility_names[]={"Automatic","Always visible","Always hidden"};
+static const char *const style_names[]={"Classic","Modern"};
 const char *TouchConfig_VisibilityName(unsigned visibility)
 { return visibility<3?visibility_names[visibility]:visibility_names[0]; }
+const char *TouchConfig_StyleName(unsigned style)
+{ return style<2?style_names[style]:style_names[0]; }
+unsigned TouchConfig_CycleStyle(unsigned style,int direction)
+{
+    if(style>1) style=TOUCH_STYLE_CLASSIC;
+    return direction<0?(style?TOUCH_STYLE_CLASSIC:TOUCH_STYLE_MODERN):(style+1U)%2U;
+}
+void TouchConfig_ConnectLayoutValidator(bool (*validator)(const touch_config *))
+{ layout_validator=validator; }
+bool TouchConfig_LayoutValid(const touch_config *config)
+{ return layout_validator?layout_validator(config):true; }
 unsigned TouchConfig_CycleVisibility(unsigned visibility,int direction)
 {
     if(visibility>2) visibility=0;
@@ -41,8 +55,8 @@ void TouchConfig_Defaults(touch_config *out)
 {
     if(!out) return;
     memset(out,0,sizeof(*out));
-    out->visibility=TOUCH_VISIBILITY_AUTOMATIC;out->opacity=25;out->size=100;
-    out->deadzone=30;out->sensitivity=10;out->scale=100;
+    out->visibility=TOUCH_VISIBILITY_AUTOMATIC;out->style=TOUCH_STYLE_CLASSIC;
+    out->opacity=25;out->size=100;out->deadzone=15;out->sensitivity=10;out->scale=100;
     memcpy(out->control,default_layout,sizeof(default_layout));
 }
 void TouchConfig_Get(touch_config *out) { if(out) *out=touch_settings; }
@@ -50,6 +64,7 @@ bool TouchConfig_Set(const touch_config *in)
 {
     if(!in || in->visibility>TOUCH_VISIBILITY_HIDDEN) return false;
     touch_settings=*in;
+    if(touch_settings.style>TOUCH_STYLE_MODERN) touch_settings.style=TOUCH_STYLE_CLASSIC;
     if(touch_settings.opacity<10) touch_settings.opacity=10;
     if(touch_settings.opacity>100) touch_settings.opacity=100;
     if(touch_settings.size<50) touch_settings.size=50;
@@ -64,6 +79,14 @@ bool TouchConfig_Set(const touch_config *in)
         if(c->scale<50 || c->scale>160) c->scale=100;
         if(c->x>1000U) c->x=1000U;
         if(c->y>1000U) c->y=1000U;
+    }
+    /* Range-clamped settings can still overlap after a resize, global scale
+       change or legacy migration. Fall back to the canonical geometry so every
+       control remains reachable; tuning and visibility settings are retained. */
+    if(layout_validator && !layout_validator(&touch_settings)) {
+        touch_settings.scale=100;
+        memcpy(touch_settings.control,default_layout,sizeof(default_layout));
+        if(!layout_validator(&touch_settings)) touch_settings.size=100;
     }
     return true;
 }
@@ -108,11 +131,19 @@ void CT_VirtualSet(unsigned source,const ct_virtual_state *state)
     if(turn< -8192) turn= -8192;
     virtual_state[source]=*state;
     virtual_state[source].turn=(int)turn;
+    float rate=virtual_state[source].turn_rate;
+    if(rate>2.0f) rate=2.0f; else if(rate< -2.0f) rate= -2.0f;
+    virtual_state[source].turn_rate=rate;
+    if(rate==0.0f) turn_rate_remainder[source]=0.0;
     if(!(virtual_state[source].deadzone>=0.0f && virtual_state[source].deadzone<0.95f))
         virtual_state[source].deadzone=CT_VDEADZONE;
 }
 void CT_VirtualClear(unsigned source)
-{ if(source<2) memset(&virtual_state[source],0,sizeof(virtual_state[source])); }
+{
+    if(source>=2) return;
+    memset(&virtual_state[source],0,sizeof(virtual_state[source]));
+    turn_rate_remainder[source]=0.0;
+}
 void CT_VirtualClearEdges(void)
 {
     memset(virtual_pressed,0,sizeof(virtual_pressed));
@@ -151,6 +182,23 @@ void CT_VirtualMove(ct_virtual_move *out)
         if(virtual_state[i].buttons&CT_VRUN) out->run=true;
     }
 }
+int CT_VirtualTurnCounts(unsigned maximum)
+{
+    if(maximum>128U) maximum=128U;
+    int result=0;double magnitude=0.0;
+    for(unsigned i=0;i<2;++i) {
+        double rate=(double)virtual_state[i].turn_rate;
+        if(rate>2.0) rate=2.0; else if(rate< -2.0) rate= -2.0;
+        double wanted=rate*(double)maximum+turn_rate_remainder[i];
+        int whole=(int)wanted;
+        turn_rate_remainder[i]=wanted-(double)whole;
+        if(fabs(rate)>magnitude) { magnitude=fabs(rate);result=whole; }
+    }
+    int limit=(int)maximum*2;
+    if(result>limit) result=limit;
+    if(result< -limit) result= -limit;
+    return result;
+}
 void CT_VirtualAction(ct_action action)
 { if((unsigned)action<CT_ACTIONS) virtual_pressed[action]=true; }
 void CT_VirtualWeaponCycle(int direction)
@@ -162,7 +210,8 @@ int CT_ConsumeWeaponCycle(void)
 void CT_Clear(void)
 {
     memset(keys,0,sizeof(keys));memset(buttons,0,sizeof(buttons));motion=0;
-    memset(virtual_state,0,sizeof(virtual_state));virtual_weapon_cycle=0;CT_EndTic();
+    memset(virtual_state,0,sizeof(virtual_state));memset(turn_rate_remainder,0,sizeof(turn_rate_remainder));
+    virtual_weapon_cycle=0;CT_EndTic();
 }
 void CT_ClearMouseButtons(void) { memset(buttons,0,sizeof(buttons));memset(clicks,0,sizeof(clicks)); }
 void CT_EndTic(void)

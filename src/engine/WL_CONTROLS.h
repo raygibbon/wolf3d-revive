@@ -25,12 +25,14 @@ typedef enum { CT_FORWARD,CT_BACK,CT_LEFT,CT_RIGHT,CT_STRAFE_LEFT,CT_STRAFE_RIGH
    Layout coordinates are thousandths of the Android safe area; storing them
    as integers keeps the existing bounded TOML parser authoritative. */
 typedef enum { TOUCH_VISIBILITY_AUTOMATIC=0, TOUCH_VISIBILITY_ALWAYS=1, TOUCH_VISIBILITY_HIDDEN=2 } touch_visibility;
+/* Touchscreen interpretation only. It is independent of the desktop keyboard
+   preset and physical gamepad mappings. */
+typedef enum { TOUCH_STYLE_CLASSIC=0, TOUCH_STYLE_MODERN=1 } touch_style;
 enum { TOUCH_LAYOUT_MOVE,TOUCH_LAYOUT_FIRE,TOUCH_LAYOUT_USE,
-       TOUCH_LAYOUT_WEAPON_PREV,TOUCH_LAYOUT_WEAPON_NEXT,TOUCH_LAYOUT_MENU,
-       TOUCH_LAYOUT_COUNT };
+       TOUCH_LAYOUT_WEAPON,TOUCH_LAYOUT_MENU,TOUCH_LAYOUT_COUNT };
 typedef struct { unsigned x,y,scale; } touch_control_layout;
 typedef struct {
-    unsigned visibility,opacity,size,deadzone,sensitivity;
+    unsigned visibility,style,opacity,size,deadzone,sensitivity;
     bool invert;
     unsigned scale; /* overall control scale, percent */
     touch_control_layout control[TOUCH_LAYOUT_COUNT];
@@ -39,6 +41,12 @@ void TouchConfig_Defaults(touch_config *config);
 void TouchConfig_Get(touch_config *config);
 bool TouchConfig_Set(const touch_config *config);
 void TouchConfig_ResetLayout(touch_config *config);
+const char *TouchConfig_StyleName(unsigned style);
+unsigned TouchConfig_CycleStyle(unsigned style,int direction);
+/* The SDL presentation layer owns safe-area geometry but settings live in the
+   engine. Connect a pure validator so menu/config changes use the same rules. */
+void TouchConfig_ConnectLayoutValidator(bool (*validator)(const touch_config *));
+bool TouchConfig_LayoutValid(const touch_config *config);
 /* The original controls menu owns the edit page; the SDL presentation layer
    owns the actual drag state. This narrow bridge keeps the engine SDL-free. */
 typedef struct {
@@ -70,7 +78,8 @@ unsigned TouchConfig_CycleVisibility(unsigned visibility,int direction);
 typedef struct {
     float move_x,move_y; /* forward is +move_y, strafe right is +move_x */
     float deadzone;
-    int turn;            /* relative turn counts, consumed once per tic */
+    int turn;            /* relative swipe/gamepad counts, drained once */
+    float turn_rate;     /* held analogue turn, -2..2 normal digital rate */
     unsigned buttons;    /* CT_V* bitmask */
 } ct_virtual_state;
 /* Normalised analogue translation after dead-zone and diagonal clamping.
@@ -84,6 +93,10 @@ void CT_VirtualClear(unsigned source);
    when an edit/lifecycle transition must abandon device input mid-frame. */
 void CT_VirtualClearEdges(void);
 void CT_VirtualMove(ct_virtual_move *move);
+/* Converts the held analogue turn rate to engine turn counts once per
+   simulation tic, carrying the fractional remainder between tics. It is kept
+   separate from CT_MouseTurn()'s relative accumulator. */
+int CT_VirtualTurnCounts(unsigned maximum);
 void CT_VirtualAction(ct_action action); /* one-shot weapon/menu edge */
 /* One-shot owned-weapon cycling request: -1 previous, +1 next. */
 void CT_VirtualWeaponCycle(int direction);

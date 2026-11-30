@@ -11,10 +11,11 @@
    headers to engine-only compilation units. */
 typedef uint64_t w3r_finger_id;
 
-/* Stable control ids shared by drawing, hit-testing and geometry contracts. */
+/* Stable control ids shared by drawing, hit-testing and geometry contracts.
+   Swipe-to-turn is an intentional gesture surface, never a visible control. */
 enum {
-    W3R_TOUCH_MOVE=1,W3R_TOUCH_TURN,W3R_TOUCH_FIRE,W3R_TOUCH_USE,
-    W3R_TOUCH_WEAPON_PREV,W3R_TOUCH_WEAPON_NEXT,W3R_TOUCH_MENU
+    W3R_TOUCH_MOVE=1,W3R_TOUCH_FIRE,W3R_TOUCH_USE,
+    W3R_TOUCH_WEAPON,W3R_TOUCH_MENU
 };
 
 void TouchOverlay_SetLayout(int window_w,int window_h,int safe_x,int safe_y,int safe_w,int safe_h);
@@ -26,12 +27,17 @@ void TouchOverlay_FingerMove(w3r_finger_id finger,float nx,float ny);
 void TouchOverlay_FingerUp(w3r_finger_id finger,bool cancelled);
 void TouchOverlay_ClearAll(void);
 bool TouchOverlay_Visible(void);
-/* Canonical safe-area geometry. Drawing and touch ownership both use these
-   values; headless contracts check containment with the same calculation. */
+/* Canonical safe-area geometry. Drawing, hit-testing, dragging, resizing and
+   headless contracts all use these values. The helper is pure: it never reads
+   or writes configuration as a side effect. */
 bool TouchOverlay_ControlBounds(int role,float *x,float *y,float *radius);
-void TouchOverlay_TurnBounds(float *x,float *y,float *w,float *h);
-/* Applies movement/fire/use to the shared virtual input state. Menus consume
-   the joystick as navigation instead and emit no gameplay actions. */
+/* Validates a complete explicit layout snapshot against current safe-area
+   geometry. Hidden or unavailable controls never own a touch region. */
+bool TouchOverlay_LayoutValid(const touch_config *config);
+/* Applies movement/fire/use to the shared virtual input state. In Classic
+   style the stick publishes a held analogue turn rate; in Modern style it
+   publishes strafe and only free-surface swipes publish relative turns. Menus
+   consume the same joystick as navigation and emit no gameplay actions. */
 void TouchOverlay_Pump(void);
 /* One-shot UI edges: menu/back/confirm/dpad/weapon cycle via W3R_UI_*. */
 unsigned TouchOverlay_ConsumeUI(unsigned *weapon);

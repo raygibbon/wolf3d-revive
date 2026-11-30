@@ -87,29 +87,28 @@ proposal because it adds no new game rules. See
 honest gate states.
 
 The earlier Android platform revisions are committed on `feature/android-port`;
-the independent virtual-controller revision is currently **uncommitted** at
-`cedf053 update` with source, test and documentation changes. It replaces the
-failed touch overlay with an SDL-only composition pass and shared
-drawing/hit-test geometry without changing gameplay rules, menus, HUD,
-rendering options or the 70 Hz simulation.
+the corrective touch-controller revision is currently **uncommitted** against
+baseline `853090f`. It keeps the SDL-only composition pass and adds a five-role
+overlay with Classic held-stick turning, Modern swipe turning, one forward
+weapon-cycle control, snapshot-based geometry, one visibility policy and a
+10-row touch settings page. Gameplay rules, menus, HUD, rendering options and
+the 70 Hz simulation are unchanged.
 
-Current evidence: 19 focused Android contracts and 19 sanitizer contracts pass;
-engine 41 (1 skipped), config 31 (1 skipped), controls 3 (1 skipped), menu
-selection 1, display 5 (2 skipped) and transition audit 4 suites pass. The full
-regression is 260 OK, 21 skipped, exit 0. Doctor, desktop build, Android debug
-build, transition inventory regeneration and APK verification all pass. A
-rebuilt debug APK was installed on authorised Xiaomi device `136026527d84`
-(`1340x800`) and produced valid `final-menu-with-controls.png`,
-`final-gameplay-classic-4-3.png` and `final-gameplay-enhanced-16-9.png` evidence
-with a temporary 25% opacity config. No app config existed after reinstall;
-the pushed evidence configs were removed afterwards, preserving app-private
-`wl6/`.
+Current evidence in `build/validation/android/touch-corrective/`: 19 focused
+Android contracts and 19 sanitizer contracts pass; engine 41 (1 skipped),
+config 32 (1 skipped), controls 3 (1 skipped), menu selection 1, display 5 (2
+skipped) and transition audit 4 suites pass. The full regression is 261 OK, 21
+skipped, exit 0. Doctor, strict desktop build, Android debug build and APK
+verification pass. A rebuilt debug APK was installed with `adb install -r` on
+authorised Xiaomi device `136026527d84` (`1340x800`); app-private `config.toml`
+was backed up first and remained byte-identical after launch and input smoke.
 
-Owner visual review, physical multi-finger usability, controller-connected
-gameplay/no-overlay evidence, device lifecycle checks, release signing and
-storefront work remain `PARTIAL` or `NOT RUN`. No commit, push, merge or remote
-mutation was performed for this revision. Do not upgrade the Android port to a
-closed milestone on headless, build or screenshot evidence alone.
+Owner visual review, physical Classic/Modern stick feel, the 15% dead-zone
+default, multi-finger usability, controller-connected gameplay/no-overlay
+evidence, device lifecycle checks, release signing and storefront work remain
+`PARTIAL` or `NOT RUN`. No commit, push, merge or remote mutation was performed
+for this revision. Do not upgrade the Android port to a closed milestone on
+headless, build or screenshot evidence alone.
 
 ## Workstream dependencies
 

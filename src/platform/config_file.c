@@ -181,7 +181,7 @@ static void Profile(const record *records,unsigned count,const char *section,ct_
 }
 static void TouchLayout(const record *records,unsigned count,touch_config *touch)
 {
-    static const char *const names[]={"move","fire","use","weapon_prev","weapon_next","menu"};
+    static const char *const names[]={"move","fire","use","weapon","menu"};
     char key[NAME_SIZE];
     for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) {
         (void)snprintf(key,sizeof(key),"%s_x",names[i]);
@@ -190,6 +190,31 @@ static void TouchLayout(const record *records,unsigned count,touch_config *touch
         touch->control[i].y=Number(Find(records,count,"touch",key),touch->control[i].y,0,1000);
         (void)snprintf(key,sizeof(key),"%s_scale",names[i]);
         touch->control[i].scale=Number(Find(records,count,"touch",key),touch->control[i].scale,50,160);
+    }
+    /* Legacy files had two weapon buttons. One forward-cycle control inherits
+       the old Next-weapon position (or Prev when only that one was customised).
+       Explicit current keys always win, and unrelated settings are untouched. */
+    touch_control_layout *weapon=&touch->control[TOUCH_LAYOUT_WEAPON];
+    if(!Find(records,count,"touch","weapon_x")) {
+        static const char *const legacy[]={"weapon_next_x","weapon_prev_x"};
+        for(unsigned i=0;i<2;++i) {
+            const record *r=Find(records,count,"touch",legacy[i]);
+            if(r) { weapon->x=Number(r,weapon->x,0,1000);break; }
+        }
+    }
+    if(!Find(records,count,"touch","weapon_y")) {
+        static const char *const legacy[]={"weapon_next_y","weapon_prev_y"};
+        for(unsigned i=0;i<2;++i) {
+            const record *r=Find(records,count,"touch",legacy[i]);
+            if(r) { weapon->y=Number(r,weapon->y,0,1000);break; }
+        }
+    }
+    if(!Find(records,count,"touch","weapon_scale")) {
+        static const char *const legacy[]={"weapon_next_scale","weapon_prev_scale"};
+        for(unsigned i=0;i<2;++i) {
+            const record *r=Find(records,count,"touch",legacy[i]);
+            if(r) { weapon->scale=Number(r,weapon->scale,50,160);break; }
+        }
     }
 }
 static void Apply(const record *records,unsigned count)
@@ -246,6 +271,14 @@ static void Apply(const record *records,unsigned count)
             if(visibility->type==STRING && !strcmp(visibility->text,modes[i])) { touch.visibility=i;found=true; }
         if(!found) Warn("touch","visibility");
     }
+    static const char *const styles[]={"classic","modern"};
+    const record *style=Find(records,count,"touch","style");
+    if(style) {
+        bool found=false;
+        for(unsigned i=0;i<2;++i)
+            if(style->type==STRING && !strcmp(style->text,styles[i])) { touch.style=i;found=true; }
+        if(!found) Warn("touch","style");
+    }
     touch.opacity=Number(Find(records,count,"touch","opacity"),touch.opacity,10,100);
     touch.size=Number(Find(records,count,"touch","size"),touch.size,50,160);
     touch.deadzone=Number(Find(records,count,"touch","deadzone"),touch.deadzone,0,85);
@@ -300,9 +333,10 @@ bool Config_Save(const char *dir)
     if(!Append(out,&n,"render_auto = %s\nvsync = %s\nfilter = \"%s\"\naspect_ratio = \"%s\"\nsmooth_rendering = %s\n\n[classic]\nview_size = %u\n",d.render_auto?"true":"false",d.vsync?"true":"false",d.linear?"linear":"nearest",ratios[d.aspect<6?d.aspect:0],d.smooth?"true":"false",ViewSize())) return Error("Configuration output overflow");
     touch_config touch;TouchConfig_Get(&touch);
     static const char *const modes[]={"automatic","always","hidden"};
-    if(!Append(out,&n,"\n[touch]\nvisibility = \"%s\"\nopacity = %u\nsize = %u\ndeadzone = %u\nsensitivity = %u\ninvert_horizontal = %s\nscale = %u\n",
-               modes[touch.visibility<3?touch.visibility:0],touch.opacity,touch.size,touch.deadzone,touch.sensitivity,touch.invert?"true":"false",touch.scale)) return Error("Configuration output overflow");
-    static const char *const names[]={"move","fire","use","weapon_prev","weapon_next","menu"};
+    static const char *const styles[]={"classic","modern"};
+    if(!Append(out,&n,"\n[touch]\nvisibility = \"%s\"\nstyle = \"%s\"\nopacity = %u\nsize = %u\ndeadzone = %u\nsensitivity = %u\ninvert_horizontal = %s\nscale = %u\n",
+               modes[touch.visibility<3?touch.visibility:0],styles[touch.style<2?touch.style:0],touch.opacity,touch.size,touch.deadzone,touch.sensitivity,touch.invert?"true":"false",touch.scale)) return Error("Configuration output overflow");
+    static const char *const names[]={"move","fire","use","weapon","menu"};
     for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i)
         if(!Append(out,&n,"%s_x = %u\n%s_y = %u\n%s_scale = %u\n",names[i],touch.control[i].x,
                    names[i],touch.control[i].y,names[i],touch.control[i].scale)) return Error("Configuration output overflow");

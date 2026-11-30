@@ -102,8 +102,8 @@ not replace the planned R0.4 capture/human-review gate or R0.5 sanitizer gate.
 
 ## Verified Android procedures
 
-These commands were executed again on 30 November 2026 after the
-virtual-controller revision on `feature/android-port`. Full gate states,
+These commands were executed again on 30 November 2026 after the corrective
+touch-controller revision on `feature/android-port`. Full gate states,
 limitations and evidence paths are in [`docs/ANDROID.md`](../ANDROID.md). The
 test/build commands do not install anything on a device; the bounded smoke and
 device-capture commands below do.
@@ -148,24 +148,34 @@ unzip -p ../cart/vendor/SDL/build-android/SDL3.aar classes-sources.jar \
 timeout -k 10s --signal=INT 60 ./build/tools/cart android run debug
 ```
 
+Always run the desktop CART build before `test_config.py`: its app-restart
+contracts launch `build/cart-sdl/linux/wolf3d-revive`, and a stale binary can
+rewrite a freshly generated config without the new keys. This was observed and
+corrected during the touch-controller revision.
+
 `test_android.py` compiles all shared sources except `main.c` with strict C11
 warnings as errors, `-DWOLF3D_DISPLAY_TEST` for bounded audio/renderer hooks,
 `-DWOLF3D_TOUCH_SETTINGS_TEST` for the Android-only settings row and
 `-DWOLF3D_TOUCH_COMPOSITION_TEST` so the real overlay composition pass is
 compiled into the host suite without enabling Android JNI/lifecycle paths. Its
 19 contracts cover virtual input sources and edges, full-width touch ids,
-physical-touch suppression, contextual menu/weapon pulses, stable overlay role
-ids, shared geometry/hit-testing, safe-area containment, control separation,
-overlay ownership and visibility, the `CT_VUSE` rising edge through the original
-`Cmd_Use()` path, analogue movement and dominance, layout editor save/cancel/
-reset/mirror, configuration round-trip, case-insensitive folder name discovery,
+physical-touch suppression, contextual menu/weapon pulses, stable five-role
+overlay ids, Classic held-stick turning with a radial dead zone, Modern free-surface swipe turning,
+simultaneous move/turn, shared snapshot geometry/hit-testing, complete-layout
+validation, safe-area containment, one visibility policy, finger ownership and
+cancellation, the `CT_VUSE` rising edge through the original `Cmd_Use()` path,
+analogue movement and dominance, layout editor save/cancel/reset/mirror,
+style persistence and weapon migration, case-insensitive folder name discovery,
 transactional WL6 import, SAF picker configuration, framebuffer isolation,
 independent composition before and after a simulated SDL presentation reset,
 pause-aware timing, renderer reset and audio pause/resume.
-Recorded final results: Android 19/19 OK, engine 41 OK (1 skipped), config 31
-OK (1 skipped), controls 3 OK (1 skipped), menu selection 1 OK, display 5 OK (2
-skipped), transition audit 4 OK, full suite 260 OK (21 skipped), sanitizer
-19/19 OK. All exited 0.
+Recorded corrective-revision results in
+`build/validation/android/touch-corrective/RESULTS.md`: Android 19/19 OK,
+engine 41 OK (1 skipped), config 32 OK (1 skipped), controls 3 OK (1 skipped),
+menu selection 1 OK, display 5 OK (2 skipped), transition audit 4 OK, full suite
+261 OK (21 skipped), sanitizer 19/19 OK, doctor/desktop/APK/install all exit 0.
+Physical style feel, the 15% dead-zone default, owner visual review, controller
+hardware and device lifecycle remain `NOT RUN`; see `docs/ANDROID.md`.
 
 The installed SDL 3.4.0 AAR must be inspected when changing dialog code: its
 headers declare `SDL_ShowOpenFolderDialog`, but the bundled Java backend only

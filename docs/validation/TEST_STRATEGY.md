@@ -74,14 +74,17 @@ compiles the real overlay pass into the host harness without enabling Android
 JNI/lifecycle paths; the suite asserts that the game framebuffer is unchanged,
 that logical presentation survives normal composition, and that a simulated SDL
 view reset is repaired from the authoritative presentation cache. Strict C11
-contracts cover geometry, coordinates, safe areas, touch ownership, the
-`CT_VUSE` edge, analogue movement, the layout editor and contextual dispatch; a
-representative `SANITIZE=1` run also passes (19/19). The final full synthetic
-regression is 260 OK, 21 skipped, exit 0.
+contracts cover five-role geometry, complete-layout validation, safe areas, one
+visibility policy, touch ownership and cancellation, Classic held-stick turning with a radial dead zone,
+Modern free-surface swipe turning, simultaneous move/turn, style persistence,
+weapon migration, the `CT_VUSE` edge, the layout editor and contextual dispatch;
+a representative `SANITIZE=1` run also passes (19/19). The corrective-revision
+full synthetic regression is 261 OK, 21 skipped, exit 0.
 
-This proves native contracts and packaging only. Authorised-device captures
-exist for the Control/touch-settings menu, Classic 4:3 gameplay and Enhanced
-16:9 gameplay, but owner visual review, real multi-finger usability, sustained
+This proves native contracts and packaging only. A rebuilt APK was installed on
+the authorised device and bounded input smoke produced corrected captures, but
+those captures were not visually reviewed by the model. Physical Classic/Modern
+stick feel, the 15% dead-zone default, real multi-finger usability, sustained
 play, controller-connected gameplay/no-overlay evidence, device background/
 foreground lifecycle, interactive SAF selection and release signing remain
 `PARTIAL` or `NOT RUN`. A sanitizer or screenshot is not a substitute for the

@@ -212,6 +212,10 @@ bool GameStep(uint64_t ticks)
         ct_virtual_move analogue;CT_VirtualMove(&analogue);
         if(analogue.run) move=70;
         int turn=(CT_Down(CT_RIGHT)?1:0)-(CT_Down(CT_LEFT)?1:0);
+        /* Held analogue turn is a simulation-rate value. It is consumed once
+           per tic and carries its fraction, so a fast presentation pump cannot
+           change turning speed. Relative touch/gamepad deltas stay separate. */
+        int held_turn=CT_VirtualTurnCounts((unsigned)move);
         /* Digital presses and one analogue source are combined once. Only a
            live analogue vector triggers the unit clamp: digital-only diagonals
            retain the original ModernMovement speed/thrustspeed contract. */
@@ -231,14 +235,14 @@ bool GameStep(uint64_t ticks)
             /* Preserve the original classic order: translation uses the old
                angle, then the relative turn updates facing. */
             ControlMovement(turn*move,-(int)(forward*(float)move),false);
-            if(mouse_turn) ControlMovement(mouse_turn,0,false);
+            if(held_turn || mouse_turn) ControlMovement(held_turn+mouse_turn,0,false);
         } else {
             if(alt) {
                 strafe+=(float)turn;turn=0;
                 if(strafe>1.0f) strafe=1.0f;
                 if(strafe< -1.0f) strafe= -1.0f;
             }
-            ModernMovementAnalog(turn*move+mouse_turn,forward,strafe,move);
+            ModernMovementAnalog(turn*move+held_turn+mouse_turn,forward,strafe,move);
         }
         if(!workshop) {
             ConnectAreas();

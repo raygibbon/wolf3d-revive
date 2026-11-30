@@ -1,12 +1,10 @@
 # Android port — implementation and validation record
 
-Status: **virtual-controller revision implemented and evidenced on device; headless, build and APK gates complete; physical usability, controller-connected gameplay and release gates NOT RUN**. Android is one more C11/SDL3/CART platform, not a separate game edition. The shared engine, original menus, fonts, colours, artwork, geometry, 70 Hz simulation and save format remain authoritative. Changes remain uncommitted on `feature/android-port`; no push or merge was performed.
+Status: **corrective touch-controller revision implemented; headless, sanitizer, desktop build, APK, install and bounded device-smoke gates complete; physical control feel, owner visual review, controller-connected gameplay and release gates NOT RUN**. Android is one more C11/SDL3/CART platform, not a separate game edition. The shared engine, original menus, fonts, colours, artwork, geometry, 70 Hz simulation and save format remain authoritative. Changes remain uncommitted on `feature/android-port`; no push or merge was performed.
 
-Baseline: `35067a59977205c7864650e7ecfc2ec35bc4051e`
-Previous final revision: `c59a20a`
-Transactional WL6 import revision: `a01b832`
-Folder-picker revision: earlier commit on `feature/android-port`
-Virtual-controller revision: current uncommitted work on `feature/android-port` (`cedf053 update` plus source/test/doc changes)
+Baseline for this corrective revision: `853090f`
+Earlier Android platform revisions remain committed on `feature/android-port`.
+Corrective revision: current uncommitted source, test and documentation changes on `feature/android-port`.
 
 ## Scope and boundaries
 
@@ -16,7 +14,7 @@ Virtual-controller revision: current uncommitted work on `feature/android-port` 
 - The overlay pass temporarily disables logical presentation, draws in output coordinates, then restores the game's authoritative cached presentation state. A host-only `WOLF3D_TOUCH_COMPOSITION_TEST` macro compiles the real composition path into the headless suite without enabling Android JNI/lifecycle code.
 - Android-only event and presentation hooks are guarded by `__ANDROID__`; desktop `--data` behaviour is preserved.
 - Input policy lives in SDL platform modules; gameplay rules stay in the original engine. The engine never sees SDL headers or finger ids.
-- Android touch settings live in the original Control menu and persist through the existing config file. Controller-connected Automatic mode hides the overlay; manual Off keeps a small recovery control.
+- Android touch settings live in the original Control menu and persist through the existing config file. The 10-row page is Touch Overlay, Control Style, Edit Touch Layout, Opacity, Control Scale, Turn Sensitivity, Joystick Dead Zone, Invert Turning, Reset Touch Layout and Back. Touch style is independent of the desktop keyboard preset and physical gamepad mappings. Controller-connected Automatic mode hides the overlay; manual Off keeps a small recovery control.
 
 ## Prerequisites and exact commands
 
@@ -96,10 +94,14 @@ The source-tree `SDLActivity.java` in the sibling SDL checkout does contain the 
 
 ## Corrected input and presentation contracts
 
-- `WL_CONTROLS` exposes two virtual sources: touch and gamepad. Relative turn is additive in `CT_VirtualSet()` so several presentation pumps cannot overwrite an undrained delta before the next 70 Hz consumer.
-- Physical touch liveness is tracked independently of overlay ownership in `touch_tracker.c`, with full-width ids and a short post-release settling window. Synthetic mouse events are suppressed from physical touches without suppressing real mouse input indefinitely.
-- The overlay aggregates multiple fingers on one control, clears held roles on visibility transitions, tracks full-width SDL finger ids without narrowing them, and consumes taps once. Overlay settings are engine-owned `touch_config` values edited by the original controls menu (“Touch overlay” row) and persisted by the existing configuration save path; no config-file access occurs from the menu layer.
-- Gamepad turn uses a calibrated deadzone (`CONTROLLER_TURN_DEADZONE`), shoulder buttons emit weapon-cycle edges, transient state is resynced on active-pad changes, and UI/weapon edges are consumed once.
+- `WL_CONTROLS` exposes two virtual sources: touch and gamepad. Relative turn is additive in `CT_VirtualSet()` so several presentation pumps cannot overwrite an undrained delta before the next 70 Hz consumer. Held analogue turn is stored separately as `turn_rate`, converted to counts by `CT_VirtualTurnCounts()` once per `GameStep()` with a carried fraction; a fast presentation pump cannot multiply turn speed.
+- Classic touch style uses the stick's vertical axis for movement and its horizontal axis for a proportional turn rate. Diagonals move and turn together; the stick never strafes and never produces a relative swipe. Modern style keeps the stick as move/strafe and turns only from a swipe that starts on unoccupied gameplay surface. A radial dead zone, sensitivity and invert setting apply to both styles.
+- The overlay has exactly five roles: Move, Fire, Use, Weapon and Pause/Menu. One Weapon control cycles forward through the original weapon rules. Legacy `weapon_next_*` position migrates first, `weapon_prev_*` only when Next was absent; explicit `weapon_*` keys always win. Legacy keys are removed on the next configuration save without a schema bump.
+- All roles are drawn and hit-tested from the same explicit `touch_config` snapshot. Geometry calls have no `LoadConfig()` side effect, so candidate editor positions survive validation. One `ControlAvailable()` policy is shared by rendering and picking: hidden or unavailable controls do not consume touches. Ownership is fixed at press time, retained until release/cancellation, and priority is visible controls, other legitimate interactive game UI, then unoccupied gameplay surface.
+- All five controls stay visible and reachable while editing. `TouchOverlay_LayoutValid()` validates the complete set after resize, global scale, per-control scale, mirror, load and safe-area change. An invalid snapshot falls back to canonical geometry and then `size=100`; tuning, visibility and style are retained. The neutral thumb is not permanently active and every joystick uses the same thin translucent ring, movable thumb, light fill, subtle outline and pressed feedback.
+- Menus use the same joystick with movement thresholds, initial repeat delay and repeat rate; Fire confirms, Use backs/cancels, Weapon is inactive, and Pause opens the original `CT_MENU`. No turning arrows, hints or rectangular swipe regions remain.
+- Physical touch liveness is tracked independently of overlay ownership in `touch_tracker.c`, with full-width ids and a short post-release settling window. Synthetic mouse events are suppressed from physical touches without suppressing real mouse input indefinitely. The overlay aggregates multiple fingers on one control, clears held roles on visibility/style transitions, tracks full-width SDL finger ids without narrowing them, and consumes taps once.
+- Gamepad turn uses a calibrated deadzone (`CONTROLLER_TURN_DEADZONE`), shoulder buttons emit weapon-cycle edges, transient state is resynced on active-pad changes, and UI/weapon edges are consumed once. Gamepad D-pad directions remain explicit digital flags and are unaffected by touch style.
 - UI pulses are context aware: confirmations consume only Y/N; normal menus consume Enter/Escape; gameplay uses `CT_MENU`. Neither stale Enter nor stale Escape can leak across a screen change.
 - Weapon cycling is resolved in gameplay-side `CheckWeaponChange()`/`WL_WeaponCycle()` using `gamestate.ammo`, `chosenweapon` and `bestweapon`; platform layers only emit cycle requests.
 - Direct menu taps are hit-tested against original 320×200 row geometry with `WL_MenuSelectRow()`. No duplicated menu layout or assets are introduced.
@@ -115,88 +117,94 @@ Headless tests push the same SDL events and verify these contracts. They do **no
 
 ## Validation and evidence
 
-Evidence logs are kept under `build/validation/android/virtual-controller/` (build artefacts, not source control). `regression-status.txt` contains only final successful states; intermediate failures were corrected, rerun and replaced rather than hidden.
+Evidence for this corrective revision is under `build/validation/android/touch-corrective/` (build artefacts, not source control). `RESULTS.md` summarises every command, exit status and gate. Intermediate failures were corrected, rerun and replaced rather than hidden. Earlier evidence remains under `build/validation/android/virtual-controller/` and `build/validation/android/aar-folder-evidence.log`.
 
-- `test_android.log` — 19 focused Android contracts OK, exit 0. Includes geometry/coordinate/safe-area contracts, touch ownership and dispatch, the `CT_VUSE` engine edge, analogue movement and dominance, the layout editor, contextual menu/weapon pulses, configuration, SAF/storage, lifecycle and a simulated SDL presentation reset during overlay composition.
-- `test_engine.log`, `test_config.log`, `test_controls.log`, `test_menu_selection.log`, `test_display.log`, `test_transition_audit.log` — 41 OK (1 skipped), 31 OK (1 skipped), 3 OK (1 skipped), 1 OK, 5 OK (2 skipped) and 4 OK, all exit 0.
-- `android-sanitizer.log` — `SANITIZE=1` focused Android suite: 19 OK, exit 0.
-- `full-regression.log` — full synthetic unittest suite: 260 OK, 21 skipped, exit 0.
-- `desktop-build.log`, `android-doctor.log`, `android-debug-build.log`, `transition-audit.log` — build, environment and generated-inventory output, all exit 0.
-- `apk-badging.txt`, `apk-contents.txt`, `apk-verification.txt` — aapt/unzip packaging evidence.
-- `final-menu-with-controls.png`, `final-gameplay-classic-4-3.png`, `final-gameplay-enhanced-16-9.png` — authorised-device captures with the temporary 25% touch opacity config. The final reinstall left no `files/config.toml`; the evidence variants were pushed for capture and removed afterwards, preserving app-private `wl6/`. `device-config-classic-25.toml` and `device-config-enhanced-25.toml` record the variants.
-- `build/validation/android/aar-folder-evidence.log` remains the installed-AAR evidence from the earlier folder-picker revision.
+- `test_android.log` — 19 focused Android contracts OK, exit 0. It covers Classic held-stick turn, Modern free-surface swipe, simultaneous move/turn, five-control hit-testing, full-width touch ids, physical-touch suppression, contextual menu/weapon pulses, the `CT_VUSE` engine edge, layout validation/migration, configuration, SAF/storage, lifecycle and independent composition.
+- `test_engine.log`, `test_config.log`, `test_controls.log`, `test_menu_selection.log`, `test_display.log`, `test_transition_audit.log` — 41 OK (1 skipped), 32 OK (1 skipped), 3 OK (1 skipped), 1 OK, 5 OK (2 skipped) and 4 OK, all exit 0.
+- `sanitizer-android.log` — `SANITIZE=1` focused Android suite: 19 OK, exit 0, no ASan/UBSan finding.
+- `full-regression.log` — full synthetic unittest suite: 261 OK, 21 skipped, exit 0.
+- `desktop-build.log`, `doctor.log`, `apk-build.log` — strict C11 desktop build, Android environment check and debug APK build, all exit 0.
+- `apk-badging.txt`, `apk-contents.txt` — aapt/unzip packaging evidence: unchanged package identity, ARM64-only native libraries and no WL6 data in assets.
+- `device-install.log` and three byte-identical `on-device-config-*.toml` copies — reinstall with `adb install -r`, no uninstall, no data clear, no configuration mutation.
+- `state-00-launch.png` through `state-06-back.png`, `device-interaction-evidence.txt`, `device-launch-logcat.txt` — bounded authorised-device launch/input smoke. Captures were produced but not visually reviewed by the model; they are evidence for owner review, not a usability pass.
+- Earlier `final-menu-with-controls.png`, `final-gameplay-classic-4-3.png` and `final-gameplay-enhanced-16-9.png` remain in the previous evidence directory as historical captures from the pre-corrective revision.
 
 | ID | Gate | State | Evidence / limitation |
 | --- | --- | --- | --- |
-| A0 | Source audit and desktop baseline | PASS | Baseline `35067a5`; `build/validation/A0/` |
+| A0 | Source audit and baseline | PASS | Baseline `853090f`; source review confirmed all corrected defects |
 | A1 | CART Android config, AAR, manifest, icons | PASS | `cart.toml`; doctor exit 0; aapt metadata; minimum CART revision documented above |
-| A2 | SAF folder import and app-private WL6 storage | PARTIAL | Headless folder-name discovery, canonical matching, dataset validation and transactional recovery PASS; device log confirms the all-files fallback is reached when this AAR rejects folder dialogs; interactive SAF tree selection NOT RUN |
-| A3 | Icon launch without CLI arguments | PARTIAL | Authorised Xiaomi install/launch and menu/gameplay navigation PASS; physical usability and sustained-play acceptance NOT RUN |
-| A4 | Touch overlay, multitouch, cancellation, safe area | PARTIAL | Full-width ids, aggregation, suppression, safe-area, contextual symbols and independent composition PASS; screenshots show the overlay in original menu and gameplay frames; physical multi-touch and visual review NOT RUN |
-| A5 | Gamepad hotplug and deterministic ownership | PARTIAL | Deadzone, transient resync and mapping contracts PASS; controller-connected gameplay screenshot NOT RUN because no supported gamepad was available |
-| A6 | Original menus accessible, visuals byte-equivalent | PARTIAL | Menu-row helper, display navigation and framebuffer-equivalence tests PASS; on-device original Control/touch-settings menu and gameplay screenshots captured; owner visual comparison NOT RUN |
+| A2 | SAF folder import and app-private WL6 storage | PARTIAL | Headless folder-name discovery, canonical matching, dataset validation and transactional recovery PASS; prior all-files fallback observed on device; interactive SAF tree selection NOT RUN |
+| A3 | Icon launch without CLI arguments | PARTIAL | Rebuilt APK installed and launched on authorised Xiaomi device; bounded input smoke PASS; physical usability and sustained-play acceptance NOT RUN |
+| A4 | Touch overlay, Classic/Modern styles, safe area | PARTIAL | Five roles, held/swipe separation, uniform rendering, ownership and safe-area contracts PASS; 15% dead-zone default and physical multi-finger feel NOT RUN |
+| A5 | Gamepad hotplug and deterministic ownership | PARTIAL | Deadzone, transient resync and mapping contracts PASS; controller-connected gameplay NOT RUN because no supported gamepad was available |
+| A6 | Original menus accessible, visuals byte-equivalent | PARTIAL | Menu-row, display navigation and framebuffer-equivalence tests PASS; corrected device captures await owner visual comparison |
 | A7 | Background pause, input clear, timing reset | PARTIAL | Watcher, pause-aware clock, audio and renderer-reset contracts PASS; device background/foreground lifecycle NOT RUN |
-| A8 | Shared saves/config/preferences | PARTIAL | Shared config/touch round-trip PASS; on-device evidence configs were used and removed, returning to the no-config state present after reinstall; UI-driven persistence restart check NOT RUN |
-| A9 | Desktop regression | PASS | 260 tests, `OK (skipped=21)`, exit 0 in `full-regression.log` |
-| A10 | Debug build and APK contents | PASS | `cart doctor android` and `cart android build debug` exit 0; ARM64 libs only; no WL6 data in APK; SAF JNI and `TouchOverlay_Draw` strings present in `libmain.so` |
+| A8 | Shared saves/config/preferences | PARTIAL | Touch style/migration and config round-trip PASS; install and smoke left app-private config byte-identical; UI-driven restart persistence check NOT RUN |
+| A9 | Desktop regression | PASS | 261 tests, `OK (skipped=21)`, exit 0 in `full-regression.log` |
+| A10 | Debug build and APK contents | PASS | `cart doctor android` and `cart android build debug` exit 0; ARM64 libs only; no WL6 data in APK |
 | A11 | Release APK/AAB signing and store package | NOT RUN | Signing credentials/keystore not verified or provided |
-| A12 | Focused headless contracts | PASS | 19 Android tests OK, exit 0; engine 41, config 31, controls 3, menu-selection 1, display 5 and transition 4 suites OK |
+| A12 | Focused headless contracts | PASS | 19 Android tests OK; engine 41, config 32, controls 3, menu-selection 1, display 5 and transition 4 suites OK |
 | A13 | Focused sanitizer check | PASS | `SANITIZE=1` Android suite: 19 tests OK, exit 0 |
+| A14 | Physical 15% dead-zone validation | NOT RUN | Default changed from 30% to 15%; requires a human with the device and a physical stick |
 
-Earlier full-suite failures were corrected rather than suppressed: the menu-selection harness stubs its Workshop neighbours, the transition inventory was regenerated with `scripts/audit_transitions.py --write`, and display navigation was updated for the new controls-menu row. The final diagnostics also fixed the synthetic door index, editor selection after `Reset`, edit-mode finger ownership and digital-only diagonal speed; all impacted suites were rerun. The Enhanced screenshot initially exposed a stale logical-presentation cache after an SDL view reset; the composition pass now restores from the authoritative cache, and the regression test simulates that reset. The final full regression is clean.
+Corrections made in this revision include the editor opacity row indexing after
+the settings page grew to 10 rows, weapon hit-test coordinates after the two
+weapon buttons became one, style-aware menu navigation expectations, and the
+legacy migration test's save step. Four generated transition-document line
+references were refreshed with `scripts/audit_transitions.py --write`; no
+transition semantics changed. The final full regression is clean.
 
 ## Physical-device evidence — PARTIAL
 
-Authorised device `136026527d84` (Xiaomi `24075RP89G`/`flare`, `1340x800`) was used with the rebuilt debug APK. The app-private WL6 installation was already valid and rediscovered without a picker. Reinstalling the final APK left no `files/config.toml` but preserved `files/wl6/`. Evidence was captured with temporary config variants in `build/validation/android/virtual-controller/`: opacity 25, Classic original renderer, and Enhanced `high_resolution`/`1280x720`/`16:9`. Each pushed config and the temporary `/data/local/tmp/w3r-config.toml` were removed after capture, leaving the same no-config state found after reinstall.
+Authorised device `136026527d84` (Xiaomi `24075RP89G`/`flare`, `1340x800`) was used with the rebuilt debug APK. The app-private WL6 installation was already valid. Before reinstalling, `files/config.toml` was backed up to `build/validation/android/touch-corrective/on-device-config-before.toml`; the byte-identical after/final copies prove that `adb install -r`, launch and input smoke neither cleared data nor changed preferences. No temporary config variant was pushed in this revision.
 
-Device navigation that produced valid frames, run as one uninterrupted shell sequence because the attract loop auto-advances after a few seconds:
+The bounded smoke run was:
 
 ```sh
 adb shell am force-stop com.gibbyte.wolf3drevive
 adb shell am start -n com.gibbyte.wolf3drevive/.Wolf3DActivity
-sleep 8
-adb shell input keyevent 66                 # leave title: Enter
-adb shell input tap 503 317                 # Control row
-adb shell input keyevent 20; adb shell input keyevent 20
-adb shell input keyevent 66                 # Customize controls
-for i in 1 2 3 4 5 6; do adb shell input keyevent 20; done
-adb shell input keyevent 66                 # Touch overlay settings
-adb exec-out screencap -p > final-menu-with-controls.png
-for i in 1 2 3; do adb shell input keyevent 111; done  # Escape, not BACK
-adb shell input tap 503 117                 # New Game
-adb shell input keyevent 66                 # episode
-adb shell input keyevent 66                 # difficulty
-adb exec-out screencap -p > final-gameplay-classic-4-3.png
+sleep 6
+adb shell input keyevent 66                 # Enter
+adb shell input tap 1192 680                # Fire-area confirm
+adb shell input swipe 201 512 260 450 700   # Move-area drag
+adb shell input tap 536 728                 # Weapon-area cycle
+adb shell input tap 1259 64                 # Pause-area
+adb shell input keyevent 4                  # Android BACK
+adb exec-out screencap -p > state-06-back.png
 ```
 
-Use `keyevent 111` for Escape. Android `keyevent 4` exits the activity in this build. The Enhanced capture used the same launch/menu steps after pushing `device-config-enhanced-25.toml`.
+SDL lifecycle logs in `device-launch-logcat.txt` show activity start, surface creation, `1340x800` window size and the native SDL thread. The seven captured frames and their mean absolute differences from launch are recorded in `device-interaction-evidence.txt`; several input events changed the rendered frame, while the swipe capture happened to match the preceding Fire frame. This demonstrates that the rebuilt app accepts input and renders frames; it does **not** prove which pixels are correct.
 
 | Gate | Device evidence | State |
 | --- | --- | --- |
-| Menu with controls | `final-menu-with-controls.png` shows the original Control/touch-settings menu with the circular overlay visible | PARTIAL — captured; owner visual comparison not performed in this session |
-| Classic 4:3 gameplay | `final-gameplay-classic-4-3.png` shows full-screen original gameplay with the overlay | PARTIAL — captured; physical play not performed |
-| Enhanced 16:9 gameplay | `final-gameplay-enhanced-16-9.png` shows full-screen Enhanced gameplay with the overlay after the presentation-cache fix | PARTIAL — captured; physical play not performed |
+| Launch with existing WL6 and config | Startup log, preserved config, captured frames | PASS for launch only |
+| Touch/key input dispatch | Changed frames after Enter, Fire, Weapon and Pause-area events; swipe capture matched preceding frame | PARTIAL — no visual interpretation |
+| Classic/Modern stick feel and 15% dead zone | Native contracts PASS | NOT RUN physically |
+| Five-control placement, neutral thumb, no arrows | Corrected screenshots captured | NOT RUN — owner visual review required |
+| Multi-finger move/turn/fire/use and cancellation | Native contracts PASS | NOT RUN physically |
 | Controller-connected gameplay, no overlay | No supported Bluetooth/USB gamepad was available | NOT RUN |
-| Multi-finger move/turn/fire/use, weapon cycling, pause | Native contracts PASS; no physical finger injection was used | NOT RUN |
 | Background/foreground lifecycle on device | Native contracts PASS | NOT RUN |
 
 ## Remaining manual acceptance
 
 The remaining procedure requires owner review and, for controller gates, supported hardware. No game data is added to the repository or APK.
 
-1. Visually review the three captured PNGs for control placement, opacity, symbol clarity and safe-area containment on this device.
-2. Exercise move/turn/fire/use/run and weapon cycling with several simultaneous fingers; cancel one touch, hide/show the overlay, and verify taps select original menu rows without altering menu pixels.
-3. Connect and remove a Bluetooth/USB controller; capture gameplay with no overlay and verify automatic hand-off, deterministic ownership and shoulder weapon cycling.
-4. Background the app during gameplay, wait beyond a menu/fade deadline, then foreground it. Verify audio silence while hidden, no queued input on resume, no time jump, and renderer recovery after a context reset.
-5. Change touch settings through the original Control menu, restart the app, and confirm configuration and saves survive.
-6. Repeat interactive SAF folder selection with legally owned WL6 data if the earlier fallback-only device check must be re-certified.
-7. Record a per-gate PASS/FAIL record. Do not infer physical usability from headless or screenshot evidence. Uninstall only with owner approval.
+1. Visually review the corrected `state-*.png` captures: five controls only, identical joystick styling, no turn arrows/hints, neutral thumb inactive, safe-area containment, and original menus/HUD unchanged.
+2. Validate Classic physically: forward/back moves, left/right turns proportionally, diagonals do both, no strafe/swipe turn, and the 15% dead-zone default feels smooth from neutral to maximum. Record the dead-zone result explicitly.
+3. Validate Modern physically: stick left/right strafes, swipes anywhere unoccupied turn, visible controls retain finger ownership, and no hidden region becomes a navigation surface.
+4. Exercise move/turn/fire/use/run and one-step weapon cycling with several simultaneous fingers; cancel one touch, hide/show the overlay, open Pause, and verify taps select original menu rows without altering menu pixels.
+5. Connect and remove a Bluetooth/USB controller; capture gameplay with no overlay and verify automatic hand-off, unchanged mappings, deterministic ownership and shoulder weapon cycling.
+6. Background the app during gameplay, wait beyond a menu/fade deadline, then foreground it. Verify audio silence while hidden, no queued input on resume, no time jump, and renderer recovery after a context reset.
+7. Change every touch setting through the original Control menu, including style and legacy layout migration, restart the app, and confirm configuration and saves survive.
+8. Repeat interactive SAF folder selection with legally owned WL6 data if the earlier fallback-only device check must be re-certified.
+9. Record a per-gate PASS/FAIL record. Do not infer physical usability from headless or screenshot evidence. Uninstall only with owner approval.
 
 ## Known limitations and handoff
 
-- The virtual-controller revision is implemented, built, installed and screenshotted on one authorised device. Physical usability, owner visual review, controller hardware and device lifecycle remain `PARTIAL`/`NOT RUN`.
-- The installed SDL 3.4.0 AAR has no `ACTION_OPEN_DOCUMENT_TREE` and rejects the folder dialog on the tested device. Tree URI validation and the all-files multi-picker fallback are implemented, source-verified and observed on-device; the real SAF tree path still needs the on-device check above.
+- The corrective touch-controller revision is implemented, built, installed and smoke-tested on one authorised device. Physical control feel, owner visual review, controller hardware and device lifecycle remain `PARTIAL`/`NOT RUN`.
+- The 15% dead-zone default is a code/config change only; it is not physically validated and may need adjustment after item 2.
+- The installed SDL 3.4.0 AAR has no `ACTION_OPEN_DOCUMENT_TREE` and rejects the folder dialog on the tested device. Tree URI validation and the all-files multi-picker fallback remain implemented, source-verified and observed on-device; the real SAF tree path still needs the on-device check above.
 - No push, merge, publish, storefront release, remote mutation or release signing was performed. Release signing and AAB generation require credentials and explicit approval.
 - The CART SDL3 diag-source fix is required at commit `3ec716e`; without it, generated Android sources conflict with SDLActivity.
-- Unfinished checks: item 1–7 in the remaining manual acceptance list, controller-connected screenshot and all of A11.
+- Unfinished checks: items 1–9 in the remaining manual acceptance list, controller-connected screenshot and all of A11.
 - Reusable procedures live in [`automation/PLAYBOOK.md`](automation/PLAYBOOK.md); validation discipline is in [`validation/TEST_STRATEGY.md`](validation/TEST_STRATEGY.md).
