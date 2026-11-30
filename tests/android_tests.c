@@ -10,6 +10,7 @@
 #include "platform/sdl_video.h"
 #include "engine/ID_VL.h"
 #include "engine/ID_IN.h"
+#include "engine/ID_CA.h"
 #include "engine/WL_CONTROLS.h"
 #include <SDL3/SDL.h>
 #include <stdio.h>
@@ -17,11 +18,169 @@
 #include <string.h>
 #define CHECK(x) do { if(!(x)) { fprintf(stderr,"%d: %s (%s)\n",__LINE__,#x,SDL_GetError());exit(1); } } while(0)
 
+static const char *const wl6_names[]={
+    "AUDIOHED.WL6","AUDIOT.WL6","GAMEMAPS.WL6","MAPHEAD.WL6",
+    "VGADICT.WL6","VGAGRAPH.WL6","VGAHEAD.WL6","VSWAP.WL6"
+};
+#define WL6_COUNT (sizeof(wl6_names)/sizeof(wl6_names[0]))
+
 static uint32_t Hash(const void *p,size_t n)
 {
     const unsigned char *bytes=p;uint32_t h=2166136261U;
     while(n--) h=(h^*bytes++)*16777619U;
     return h;
+}
+
+static bool PathExistsForTest(const char *path);
+
+static void Path(char *out,size_t size,const char *dir,const char *name)
+{
+    CHECK(SDL_snprintf(out,size,"%s/%s",dir,name)>0);
+}
+
+static void WriteBytes(const char *path,const void *data,size_t length)
+{
+    FILE *file=fopen(path,"wb");CHECK(file);
+    CHECK(fwrite(data,1,length,file)==length);CHECK(fclose(file)==0);
+}
+
+static int ReadByte(const char *path)
+{
+    FILE *file=fopen(path,"rb");CHECK(file);int value=fgetc(file);CHECK(fclose(file)==0);return value;
+}
+
+static void NoPath(const char *path)
+{
+    SDL_PathInfo info;CHECK(!SDL_GetPathInfo(path,&info));
+}
+
+/* Minimal WL6 fixture: presence/non-empty plus a self-consistent graphics
+   header. It is not playable content, but it passes the structural validation
+   used before a transactional import is committed. */
+static void MakeDataset(const char *dir,char marker)
+{
+    CHECK(SDL_CreateDirectory(dir) || PathExistsForTest(dir));
+    char path[4096];
+    for(size_t i=0;i<WL6_COUNT;++i) { Path(path,sizeof(path),dir,wl6_names[i]);WriteBytes(path,&marker,1); }
+    unsigned char dict[1020]={0};
+    Path(path,sizeof(path),dir,"VGADICT.WL6");WriteBytes(path,dict,sizeof(dict));
+    unsigned char head[(NUMCHUNKS+1)*3]={0};
+    head[NUMCHUNKS*3]=16; /* terminal VGAGRAPH offset */
+    Path(path,sizeof(path),dir,"VGAHEAD.WL6");WriteBytes(path,head,sizeof(head));
+    unsigned char graph[16]={1};
+    Path(path,sizeof(path),dir,"VGAGRAPH.WL6");WriteBytes(path,graph,sizeof(graph));
+    CHECK(CA_ValidateDirectory(dir));
+}
+
+static bool PathExistsForTest(const char *path)
+{
+    SDL_PathInfo info;return SDL_GetPathInfo(path,&info);
+}
+
+static void ClearDirectory(const char *dir)
+{
+    char path[4096];
+    for(size_t i=0;i<WL6_COUNT;++i) { Path(path,sizeof(path),dir,wl6_names[i]);(void)remove(path); }
+    Path(path,sizeof(path),dir,"sources.txt");(void)remove(path);
+    Path(path,sizeof(path),dir,"SENTINEL");(void)remove(path);
+    (void)SDL_RemovePath(dir);
+}
+
+static void MakeOldDestination(const char *dir)
+{
+    char path[4096];
+    ClearDirectory(dir);
+    CHECK(SDL_CreateDirectory(dir));
+    for(size_t i=0;i<WL6_COUNT;++i) { Path(path,sizeof(path),dir,wl6_names[i]);WriteBytes(path,"O",1); }
+    Path(path,sizeof(path),dir,"SENTINEL");WriteBytes(path,"O",1);
+    CHECK(AndroidData_ValidateDirectory(dir));
+}
+
+static void CheckOldDestination(const char *dir)
+{
+    char path[4096];
+    Path(path,sizeof(path),dir,"AUDIOHED.WL6");CHECK(ReadByte(path)=='O');
+    Path(path,sizeof(path),dir,"SENTINEL");CHECK(ReadByte(path)=='O');
+}
+
+static void ImportTests(const char *root)
+{
+    char source[4096],destination[4096],stage[4096],backup[4096],path[4096],huge[4096],opaque[4096];
+    CHECK(snprintf(source,sizeof(source),"%s/src",root)>0);
+    CHECK(snprintf(destination,sizeof(destination),"%s/wl6",root)>0);
+    CHECK(snprintf(stage,sizeof(stage),"%s/wl6.stage",root)>0);
+    CHECK(snprintf(backup,sizeof(backup),"%s/wl6.backup",root)>0);
+    MakeDataset(source,'N');
+
+    static char paths[WL6_COUNT][4096];
+    android_data_document_t docs[WL6_COUNT];
+    for(size_t i=0;i<WL6_COUNT;++i) {
+        CHECK(snprintf(paths[i],sizeof(paths[i]),"%s/%s",source,wl6_names[i])>0);
+        docs[i].source=paths[i];docs[i].display_name=wl6_names[i];
+    }
+    char error[512];
+    error[0]=0;
+
+    /* A complete, valid selection replaces the old dataset as one unit. */
+    MakeOldDestination(destination);
+    CHECK(AndroidData_ImportDocuments(docs,(unsigned)WL6_COUNT,destination,error,sizeof(error)));
+    CHECK(CA_ValidateDirectory(destination));NoPath(stage);NoPath(backup);
+    Path(path,sizeof(path),destination,"AUDIOHED.WL6");CHECK(ReadByte(path)=='N');
+    Path(path,sizeof(path),destination,"SENTINEL");NoPath(path);
+
+    /* Duplicate canonical names are ambiguous and leave the old data intact. */
+    MakeOldDestination(destination);
+    android_data_document_t changed[WL6_COUNT];memcpy(changed,docs,sizeof(docs));
+    changed[1].display_name="AUDIOHED.WL6";
+    CHECK(!AndroidData_ImportDocuments(changed,(unsigned)WL6_COUNT,destination,error,sizeof(error)));
+    CHECK(strstr(error,"Duplicate")!=NULL);CheckOldDestination(destination);NoPath(stage);
+
+    /* An incomplete selection never partially overwrites installed data. */
+    MakeOldDestination(destination);
+    CHECK(!AndroidData_ImportDocuments(docs,(unsigned)WL6_COUNT-1,destination,error,sizeof(error)));
+    CHECK(strstr(error,"incomplete")!=NULL);CheckOldDestination(destination);NoPath(stage);
+
+    /* An unreadable document is an interrupted import: no partial commit. */
+    MakeOldDestination(destination);
+    memcpy(changed,docs,sizeof(docs));
+    CHECK(snprintf(huge,sizeof(huge),"%s/missing.WL6",root)>0);
+    changed[0].source=huge;
+    CHECK(!AndroidData_ImportDocuments(changed,(unsigned)WL6_COUNT,destination,error,sizeof(error)));
+    CheckOldDestination(destination);NoPath(stage);
+
+    /* Per-file and aggregate bounds are enforced before any commit. */
+    FILE *file=fopen(huge,"wb");CHECK(file);
+    CHECK(fseek(file,(long)(ANDROID_DATA_MAX_FILE_BYTES+1),SEEK_SET)==0);
+    CHECK(fputc(0,file)!=EOF);CHECK(fclose(file)==0);
+    MakeOldDestination(destination);
+    memcpy(changed,docs,sizeof(docs));changed[0].source=huge;
+    CHECK(!AndroidData_ImportDocuments(changed,(unsigned)WL6_COUNT,destination,error,sizeof(error)));
+    CHECK(strstr(error,"limit")!=NULL);CheckOldDestination(destination);NoPath(stage);
+
+    /* Opaque SAF ids rely on the supplied display name, not URI tail parsing. */
+    MakeOldDestination(destination);
+    CHECK(snprintf(opaque,sizeof(opaque),"%s/opaque-document-id",root)>0);
+    WriteBytes(opaque,"X",1);
+    memcpy(changed,docs,sizeof(docs));
+    changed[WL6_COUNT-1].source=opaque;changed[WL6_COUNT-1].display_name="vswap.wl6";
+    CHECK(AndroidData_ImportDocuments(changed,(unsigned)WL6_COUNT,destination,error,sizeof(error)));
+    CHECK(CA_ValidateDirectory(destination));NoPath(stage);
+    Path(path,sizeof(path),destination,"VSWAP.WL6");CHECK(ReadByte(path)=='X');
+
+    /* Recovery removes a staging directory left by an interrupted import. */
+    MakeOldDestination(destination);
+    CHECK(SDL_CreateDirectory(stage));
+    Path(path,sizeof(path),stage,"AUDIOHED.WL6");WriteBytes(path,"X",1);
+    CHECK(AndroidData_Recover(destination,error,sizeof(error)));
+    NoPath(stage);CheckOldDestination(destination);
+
+    /* Recovery restores the installed dataset when the swap was interrupted. */
+    ClearDirectory(destination);
+    ClearDirectory(backup);
+    MakeDataset(backup,'B');
+    CHECK(AndroidData_Recover(destination,error,sizeof(error)));
+    CHECK(CA_ValidateDirectory(destination));NoPath(backup);
+    Path(path,sizeof(path),destination,"AUDIOHED.WL6");CHECK(ReadByte(path)=='B');
 }
 
 static void Virtual(void)
@@ -196,6 +355,7 @@ int main(int argc,char **argv)
     else if(!strcmp(mode,"controller")) Controller();
     else if(!strcmp(mode,"lifecycle")) Lifecycle();
     else if(!strcmp(mode,"storage")) { CHECK(argc==3);Storage(argv[2]); }
+    else if(!strcmp(mode,"import")) { CHECK(argc==3);ImportTests(argv[2]); }
     else if(!strcmp(mode,"presentation")) Presentation();
     else { fprintf(stderr,"unknown mode: %s\n",mode);return 1; }
     puts("ok");return 0;

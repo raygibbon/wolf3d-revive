@@ -11,7 +11,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#define CA_MAX_FILE ((size_t)32 * 1024 * 1024)
 #define CA_MAX_CHUNK ((size_t)4 * 1024 * 1024)
 #define SPARSE UINT32_C(0xffffff)
 
@@ -113,7 +112,7 @@ static bool CA_FileSize(FILE *file, const char *name, size_t *size)
 {
     long end;
     if (fseek(file, 0, SEEK_END) != 0 || (end = ftell(file)) <= 0 ||
-        (unsigned long)end > CA_MAX_FILE || fseek(file, 0, SEEK_SET) != 0)
+        (unsigned long)end > CA_MAX_ASSET_FILE || fseek(file, 0, SEEK_SET) != 0)
         return CA_Fail("%s is empty, unreadable or larger than 32 MiB", name);
     *size = (size_t)end;
     return true;
@@ -122,6 +121,80 @@ static bool CA_FileSize(FILE *file, const char *name, size_t *size)
 static bool CA_Read(FILE *file, void *dest, size_t length)
 {
     return fread(dest, 1, length, file) == length || CA_Fail("Truncated/unreadable game-data file");
+}
+
+/* Used by transactional imports before an installed dataset is replaced. It
+   applies the same structural rules as startup without binding active content
+   or touching the cache, so a failed validation cannot affect gameplay. */
+bool CA_ValidateDirectory(const char *data_dir)
+{
+    static const legacy_resource_t all[] = {
+        LEGACY_RESOURCE_VSWAP, LEGACY_RESOURCE_MAPHEAD, LEGACY_RESOURCE_GAMEMAPS,
+        LEGACY_RESOURCE_AUDIOHED, LEGACY_RESOURCE_AUDIOT, LEGACY_RESOURCE_VGADICT,
+        LEGACY_RESOURCE_VGAHEAD, LEGACY_RESOURCE_VGAGRAPH
+    };
+    legacy_content_t content;
+    legacy_content_error_t code = LegacyContent_Init(&content, data_dir);
+    if (code != LEGACY_CONTENT_OK)
+        return CA_Fail("Invalid data directory: %s", LegacyContent_ErrorString(code));
+    legacy_resource_t missing = LEGACY_RESOURCE_COUNT;
+    code = LegacyContent_ValidateAssets(&content, &missing);
+    if (code != LEGACY_CONTENT_OK)
+        return CA_Fail("Unusable WL6 resource %s: %s",
+                       missing < LEGACY_RESOURCE_COUNT ? LegacyContent_ResourceName(&content, missing) : "set",
+                       LegacyContent_ErrorString(code));
+    for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); ++i) {
+        const char *name = LegacyContent_ResourceName(&content, all[i]);
+        size_t size = 0;
+        w3r_byte probe = 0;
+        FILE *file = CA_Open(content.directory, name);
+        if (!file) return false;
+        bool ok = CA_FileSize(file, name, &size) && CA_Read(file, &probe, 1);
+        (void)fclose(file);
+        if (!ok) return false;
+    }
+    w3r_byte dict[1024];
+    huffnode huffman[255];
+    FILE *file = CA_Open(content.directory, LegacyContent_ResourceName(&content, LEGACY_RESOURCE_VGADICT));
+    if (!file) return false;
+    size_t size = 0;
+    bool ok = CA_FileSize(file, "VGADICT.WL6", &size);
+    if (ok && size != 1020 && size != 1024) ok = CA_Fail("VGADICT.WL6 must contain 255 or 256 four-byte nodes");
+    if (ok) ok = CA_Read(file, dict, size);
+    (void)fclose(file);
+    if (!ok) return false;
+    for (size_t i = 0; i < 255; ++i) {
+        huffman[i].bit0 = ReadLE16(dict + i * 4);
+        huffman[i].bit1 = ReadLE16(dict + i * 4 + 2);
+    }
+    if (!CAL_ValidateHuffman(huffman)) return false;
+    w3r_byte head[(NUMCHUNKS + 1) * 3];
+    uint32_t starts[NUMCHUNKS + 1];
+    file = CA_Open(content.directory, LegacyContent_ResourceName(&content, LEGACY_RESOURCE_VGAHEAD));
+    if (!file) return false;
+    ok = CA_FileSize(file, "VGAHEAD.WL6", &size) && size == sizeof(head) &&
+         CA_Read(file, head, sizeof(head));
+    (void)fclose(file);
+    if (!ok) return CA_Fail("Unsupported WL6 graphics layout: expected 149 chunks (450-byte VGAHEAD)");
+    file = CA_Open(content.directory, LegacyContent_ResourceName(&content, LEGACY_RESOURCE_VGAGRAPH));
+    if (!file) return false;
+    size_t graph_size = 0;
+    ok = CA_FileSize(file, "VGAGRAPH.WL6", &graph_size);
+    (void)fclose(file);
+    if (!ok) return false;
+    uint32_t previous = 0;
+    for (size_t i = 0; i <= NUMCHUNKS; ++i) {
+        uint32_t offset = (uint32_t)head[i * 3] | ((uint32_t)head[i * 3 + 1] << 8) |
+                          ((uint32_t)head[i * 3 + 2] << 16);
+        starts[i] = offset;
+        if (offset == SPARSE) continue;
+        if (offset < previous || offset > graph_size)
+            return CA_Fail("Invalid/nonmonotonic VGAHEAD offset at chunk %zu", i);
+        previous = offset;
+    }
+    if (starts[0] != 0 || starts[NUMCHUNKS] != graph_size)
+        return CA_Fail("VGAHEAD terminal offset does not match VGAGRAPH size");
+    return true;
 }
 
 void CA_Shutdown(void)

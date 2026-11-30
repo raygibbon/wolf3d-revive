@@ -52,6 +52,10 @@ class AndroidTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='w3r-android-data-') as directory:
             self.run_mode('storage', directory + os.sep)
 
+    def test_transactional_wl6_import_and_recovery(self):
+        with tempfile.TemporaryDirectory(prefix='w3r-android-import-') as directory:
+            self.run_mode('import', directory)
+
     def test_overlay_never_modifies_game_framebuffer(self):
         self.run_mode('presentation')
 

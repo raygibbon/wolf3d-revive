@@ -5,6 +5,20 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#define ANDROID_DATA_MAX_DOCUMENTS 32
+#define ANDROID_DATA_NAME_MAX 64
+/* One asset matches the engine loader bound; the total bounds app storage. */
+#define ANDROID_DATA_MAX_FILE_BYTES ((size_t)32 * 1024 * 1024)
+#define ANDROID_DATA_MAX_TOTAL_BYTES ((size_t)96 * 1024 * 1024)
+
+/* A selected document. `source` is an SDL-readable path or Android content
+   URI; `display_name` is optional and lets tests/models supply the SAF name
+   directly instead of relying on URI-name decoding. */
+typedef struct {
+    const char *source;
+    const char *display_name;
+} android_data_document_t;
+
 /* Resolve the directory passed to CA_Startup. On Android an absent request is
    satisfied from the app-private WL6 import directory when it is complete. */
 bool AndroidData_Resolve(const char *requested, char *out, size_t out_size,
@@ -18,8 +32,20 @@ int AndroidData_PollImport(char *out, size_t out_size, char *error, size_t error
 bool AndroidData_ImportPending(void);
 /* App-private imported data directory, or an empty string when unavailable. */
 const char *AndroidData_PrivateDirectory(void);
-/* Shared validation: all eight non-empty WL6 archives present in one directory. */
+/* Fast presence/non-empty check used before starting gameplay. */
 bool AndroidData_ValidateDirectory(const char *directory);
-/* Decode the final document name from an SAF content URI into uppercase DOS. */
-void AndroidData_CanonicalName(const char *uri,char name[64]);
+/* Decode a document name to an uppercase WL6 resource name. */
+void AndroidData_CanonicalName(const char *uri, char name[ANDROID_DATA_NAME_MAX]);
+/* Best-effort SAF display name: explicit name, Android DocumentsContract,
+   then URI tail. False only when no usable name can be found. */
+bool AndroidData_ResolveDocumentName(const char *uri, const char *display_name,
+                                     char name[ANDROID_DATA_NAME_MAX]);
+/* Stage, validate and atomically commit a whole WL6 dataset. The previous
+   dataset is preserved on every failure. `destination` is the final wl6/
+   directory; staging and backup directories are created beside it. */
+bool AndroidData_ImportDocuments(const android_data_document_t *documents,
+                                 unsigned count, const char *destination,
+                                 char *error, size_t error_size);
+/* Clean stale staging data and restore a backup interrupted during commit. */
+bool AndroidData_Recover(const char *destination, char *error, size_t error_size);
 #endif

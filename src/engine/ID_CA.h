@@ -18,7 +18,13 @@ bool CAL_ValidateHuffman(const huffnode table[255]);
 /* Same root/LSB-first codes as the original asm, now with source bounds. */
 bool CAL_HuffExpand(const w3r_byte *source, size_t source_length,
                     w3r_byte *dest, size_t length, const huffnode table[255]);
+/* Maximum size of one legacy asset. Imports enforce the same bound before
+   data reaches the directory-based loader. */
+#define CA_MAX_ASSET_FILE ((size_t)32 * 1024 * 1024)
 bool CA_Startup(const char *data_dir);
+/* Non-mutating structural validation of a WL6 directory. Unlike CA_Startup it
+   does not bind content, allocate caches or change the active data source. */
+bool CA_ValidateDirectory(const char *data_dir);
 /* Binds an explicit content source. The descriptor is copied; the caller
    keeps ownership and may reuse or clear its storage afterwards. */
 bool CA_StartupWithContent(const legacy_content_t *content);
