@@ -29,6 +29,7 @@ A second occurrence triggers an automation candidate. Tasks with high risk or li
 | AUTO-09 | Workshop round-trip integration | revision-selected test fixture | R6.6 | NOT IMPLEMENTED |
 | AUTO-10 | PR evidence/checklist creation | CI/template based on real test metadata | R0.6 | PARTIAL (CI workflow added; real-run confirmation pending) |
 | AUTO-11 | Texture/resource dimension inventory | extend future `tools/audit_content.py` with bounded metadata-only inspection | R1/R2 | R0.1 ONE-OFF INVENTORY ONLY; NOT IMPLEMENTED |
+| AUTO-12 | Android focused headless contracts | `python3 -m unittest discover -s tests -p test_android.py -v` | Android A12 | IMPLEMENTED (`tests/android_tests.c` + `tests/test_android.py`) |
 
 The table is a **backlog**; no script is claimed to exist. Replace speculative names with tested stable commands when each revision delivers.
 
@@ -97,6 +98,40 @@ private compatibility checks and must never stage the input data or generated
 captures. In R0.1 the owned-data form ran 153 tests with no skips and exit 0.
 The suite already exercises both Classic and Enhanced SDL paths, but it does
 not replace the planned R0.4 capture/human-review gate or R0.5 sanitizer gate.
+
+## Verified Android procedures
+
+These commands were executed on 30 November 2026 on `feature/android-port`.
+Full gate states, limitations and artifact paths are in
+[`docs/ANDROID.md`](../ANDROID.md). They do not install anything on a device.
+
+Prerequisites: `ANDROID_HOME` pointing at a SDK with platform 36/build-tools,
+a CART build with the SDL3 Android backend and SDL3 AAR, and the CART SDL3
+diag-source fix on `../cart` branch `fix/sdl3-android-diag` (commit `3ec716e`).
+App-level unittest drivers that launch the desktop binary need
+`LD_LIBRARY_PATH=<cart>/vendor/SDL/build` so `libSDL3.so.0` resolves.
+
+```sh
+./build/tools/cart doctor android                       # environment check
+./build/tools/cart android build debug                  # debug APK
+python3 -m unittest discover -s tests -p test_android.py -v
+python3 -m unittest discover -s tests -p test_config.py -v
+python3 -m unittest discover -s tests -p test_controls.py -v
+```
+
+Package verification is read-only and uses the SDK build-tools:
+
+```sh
+$ANDROID_HOME/build-tools/36.0.0/aapt dump badging build/android/app/build/outputs/apk/debug/app-debug.apk
+unzip -l build/android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+Expected: package `com.gibbyte.wolf3drevive`, `minSdk 24`, `targetSdk 36`,
+launchable `org.libsdl.app.SDLActivity`, native libraries only for
+`arm64-v8a`, and no WL6 archives in `assets/`. AGP 8.5.2 warns about
+compileSdk 36; the debug build still succeeds. Release signing, AAB and any
+device installation require explicit owner approval and are never implied by
+these commands.
 
 ## Architecture inspection procedure
 

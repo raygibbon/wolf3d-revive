@@ -23,6 +23,7 @@ Follow the evidence discipline of Ironclaw3D: independently runnable CPU tests, 
 | Sanitizers | ASan, UBSan, supported leak checking | full and focused test subsets |
 | Performance | CPU ticks, frame time p50/p95, peak allocations/resources | representative large/small scenes |
 | Release | original-content-only launch, platform smoke, licence manifest | staged release with legacy content absent |
+| Android platform | virtual input sources, overlay visibility and finger ownership, gamepad mapping, lifecycle flags, SAF/WL6 validation, framebuffer equivalence, `[touch]` config | `python3 -m unittest discover -s tests -p test_android.py -v` |
 
 ## Proposed command interface (R0.6 to implement)
 
@@ -64,3 +65,12 @@ Each revision validation report includes commit SHA, host/OS/compiler/SDL, comma
 - R8 release: target platforms tested, clean install, reproducible packages and complete licence sign-off.
 
 No numerical performance budget is asserted without first collecting R0 baseline and specifying representative minimum hardware.
+
+### Android evidence boundary
+
+The Android layer above is implemented in `tests/android_tests.c` and
+`tests/test_android.py`. It proves shared native contracts and packaging only:
+device launch, real touch multi-finger behaviour, controller hotplug, doze/
+background transitions and release signing remain manual gates and are
+reported as `NOT RUN` until executed. See
+[`docs/ANDROID.md`](../ANDROID.md) for the gate matrix and exact commands.

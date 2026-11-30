@@ -78,6 +78,20 @@ Prove that the engine can load and run a minimal original game package without a
 
 R2.7 depends on R2.1–R2.6 (versioned map contract, validated loader, named resources, safe package paths, compatibility fixtures, headless content validation). R3.5 depends on R2.7.
 
+## Android port workstream
+
+Android is a platform port of the same engine, not a new product stream or a
+separate mobile edition. It is tracked separately from the R0–R8 milestone
+proposal because it adds no new game rules. See
+[`docs/ANDROID.md`](ANDROID.md) for the full scope, commands, evidence and
+honest gate states.
+
+The implementation revisions A0–A12 are complete on `feature/android-port`
+through `73e964e`. Automated gates pass; every gate that needs a physical
+device, Bluetooth controller, release signing or storefront packaging is
+explicitly `NOT RUN`. Do not upgrade the Android port to a closed milestone on
+the strength of headless and build evidence alone.
+
 ## Workstream dependencies
 
 R0 gates all implementation. R1 precedes R3 release packaging. R2 is prerequisite for R3 content delivery and R4 edits. R2.7 (technical demo) proves the content pipeline before R3.5 (playable slice). R4 precedes R5 and R6. R5 and R6 meet before R7 usability; R8 follows the exit gates. R3 art production can proceed alongside R4/R5 only after the resource/map contracts are defined. Legacy compatibility is a test goal, not permission to redistribute restricted art.
