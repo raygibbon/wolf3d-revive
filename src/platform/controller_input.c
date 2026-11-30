@@ -141,14 +141,12 @@ void Controller_Pump(void)
     float lx=(float)SDL_GetGamepadAxis(active_pad,SDL_GAMEPAD_AXIS_LEFTX)/32767.0f;
     float ly=(float)SDL_GetGamepadAxis(active_pad,SDL_GAMEPAD_AXIS_LEFTY)/32767.0f;
     Controller_MapStick(lx,-ly,&state.move_x,&state.move_y);
-    bool dpad_up=SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_DPAD_UP);
-    bool dpad_down=SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_DPAD_DOWN);
-    bool dpad_left=SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_DPAD_LEFT);
-    bool dpad_right=SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
-    if(dpad_up) state.move_y=1.0f;
-    if(dpad_down) state.move_y= -1.0f;
-    if(dpad_left) state.move_x= -1.0f;
-    if(dpad_right) state.move_x=1.0f;
+    /* D-pad directions are digital buttons; only the stick axes are analogue.
+       Keeping them separate prevents a d-pad from being scaled by dead zone. */
+    if(SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_DPAD_UP)) state.buttons|=CT_VFORWARD;
+    if(SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_DPAD_DOWN)) state.buttons|=CT_VBACK;
+    if(SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_DPAD_LEFT)) state.buttons|=CT_VSTRAFE_LEFT;
+    if(SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) state.buttons|=CT_VSTRAFE_RIGHT;
     touch_config cfg;TouchConfig_Get(&cfg);
     state.turn=Controller_MapTurn((float)SDL_GetGamepadAxis(active_pad,SDL_GAMEPAD_AXIS_RIGHTX)/32767.0f,
                                    cfg.sensitivity,cfg.invert,CONTROLLER_TURN_DEADZONE);

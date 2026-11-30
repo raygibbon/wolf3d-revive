@@ -179,6 +179,19 @@ static void Profile(const record *records,unsigned count,const char *section,ct_
         p->binding[a][slot]=(unsigned)r->number;
     }
 }
+static void TouchLayout(const record *records,unsigned count,touch_config *touch)
+{
+    static const char *const names[]={"move","fire","use","weapon_prev","weapon_next","menu"};
+    char key[NAME_SIZE];
+    for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) {
+        (void)snprintf(key,sizeof(key),"%s_x",names[i]);
+        touch->control[i].x=Number(Find(records,count,"touch",key),touch->control[i].x,0,1000);
+        (void)snprintf(key,sizeof(key),"%s_y",names[i]);
+        touch->control[i].y=Number(Find(records,count,"touch",key),touch->control[i].y,0,1000);
+        (void)snprintf(key,sizeof(key),"%s_scale",names[i]);
+        touch->control[i].scale=Number(Find(records,count,"touch",key),touch->control[i].scale,50,160);
+    }
+}
 static void Apply(const record *records,unsigned count)
 {
     ct_preset preset=CT_CLASSIC;const record *r=Find(records,count,"controls","preset");
@@ -224,7 +237,7 @@ static void Apply(const record *records,unsigned count)
         }
         if(!VL_DisplaySet(&d)) (void)Error("SDL rejected restored display settings; other preferences loaded");
     }
-    touch_config touch;TouchConfig_Get(&touch);
+    touch_config touch;TouchConfig_Defaults(&touch);
     static const char *const modes[]={"automatic","always","hidden"};
     const record *visibility=Find(records,count,"touch","visibility");
     if(visibility) {
@@ -238,6 +251,8 @@ static void Apply(const record *records,unsigned count)
     touch.deadzone=Number(Find(records,count,"touch","deadzone"),touch.deadzone,0,85);
     touch.sensitivity=Number(Find(records,count,"touch","sensitivity"),touch.sensitivity,1,40);
     touch.invert=Bool(Find(records,count,"touch","invert_horizontal"),touch.invert);
+    touch.scale=Number(Find(records,count,"touch","scale"),touch.scale,50,160);
+    TouchLayout(records,count,&touch);
     (void)TouchConfig_Set(&touch);
     TouchOverlay_ClearAll();
 }
@@ -285,7 +300,11 @@ bool Config_Save(const char *dir)
     if(!Append(out,&n,"render_auto = %s\nvsync = %s\nfilter = \"%s\"\naspect_ratio = \"%s\"\nsmooth_rendering = %s\n\n[classic]\nview_size = %u\n",d.render_auto?"true":"false",d.vsync?"true":"false",d.linear?"linear":"nearest",ratios[d.aspect<6?d.aspect:0],d.smooth?"true":"false",ViewSize())) return Error("Configuration output overflow");
     touch_config touch;TouchConfig_Get(&touch);
     static const char *const modes[]={"automatic","always","hidden"};
-    if(!Append(out,&n,"\n[touch]\nvisibility = \"%s\"\nopacity = %u\nsize = %u\ndeadzone = %u\nsensitivity = %u\ninvert_horizontal = %s\n",
-               modes[touch.visibility<3?touch.visibility:0],touch.opacity,touch.size,touch.deadzone,touch.sensitivity,touch.invert?"true":"false")) return Error("Configuration output overflow");
+    if(!Append(out,&n,"\n[touch]\nvisibility = \"%s\"\nopacity = %u\nsize = %u\ndeadzone = %u\nsensitivity = %u\ninvert_horizontal = %s\nscale = %u\n",
+               modes[touch.visibility<3?touch.visibility:0],touch.opacity,touch.size,touch.deadzone,touch.sensitivity,touch.invert?"true":"false",touch.scale)) return Error("Configuration output overflow");
+    static const char *const names[]={"move","fire","use","weapon_prev","weapon_next","menu"};
+    for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i)
+        if(!Append(out,&n,"%s_x = %u\n%s_y = %u\n%s_scale = %u\n",names[i],touch.control[i].x,
+                   names[i],touch.control[i].y,names[i],touch.control[i].scale)) return Error("Configuration output overflow");
     return SaveFile_WriteAtomic(path,out,n,true) || Error("Cannot atomically replace configuration; previous file retained");
 }

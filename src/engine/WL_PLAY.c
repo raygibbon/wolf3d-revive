@@ -209,21 +209,36 @@ bool GameStep(uint64_t ticks)
             return StartLevelIntermission(&stats,ticks);
         }
         int move=CT_Down(CT_RUN)?70:35;
+        ct_virtual_move analogue;CT_VirtualMove(&analogue);
+        if(analogue.run) move=70;
         int turn=(CT_Down(CT_RIGHT)?1:0)-(CT_Down(CT_LEFT)?1:0);
-        int forward=(CT_Down(CT_FORWARD)?1:0)-(CT_Down(CT_BACK)?1:0);
-        int strafe=(CT_Down(CT_STRAFE_RIGHT)?1:0)-(CT_Down(CT_STRAFE_LEFT)?1:0);
+        /* Digital presses and one analogue source are combined once. Only a
+           live analogue vector triggers the unit clamp: digital-only diagonals
+           retain the original ModernMovement speed/thrustspeed contract. */
+        float forward=(float)((CT_Down(CT_FORWARD)?1:0)-(CT_Down(CT_BACK)?1:0))+analogue.forward;
+        float strafe=(float)((CT_Down(CT_STRAFE_RIGHT)?1:0)-(CT_Down(CT_STRAFE_LEFT)?1:0))+analogue.strafe;
+        if(analogue.forward!=0.0f || analogue.strafe!=0.0f) {
+            float length=sqrtf(forward*forward+strafe*strafe);
+            if(length>1.0f) { forward/=length;strafe/=length; }
+        }
         bool alt=CT_Down(CT_ALT);int mouse_turn=CT_MouseTurn();
         if (gamestate.victoryflag) {
             if (player.state==&s_deathcam) ++player.temp1;
             else VictorySpin();
         } else if(playback) {
             ControlMovement(demo.x*(int)dt,demo.y*(int)dt,(demo.buttons&2U)!=0);
-        } else if(CT_Preset()==CT_CLASSIC && !strafe) {
-            ControlMovement(turn*move,-forward*move,alt);
+        } else if(CT_Preset()==CT_CLASSIC && strafe==0.0f && !alt) {
+            /* Preserve the original classic order: translation uses the old
+               angle, then the relative turn updates facing. */
+            ControlMovement(turn*move,-(int)(forward*(float)move),false);
             if(mouse_turn) ControlMovement(mouse_turn,0,false);
         } else {
-            if(alt) { strafe+=turn;turn=0;if(strafe>1) strafe=1;if(strafe< -1) strafe=-1; }
-            ModernMovement(turn*move+mouse_turn,forward,strafe,move);
+            if(alt) {
+                strafe+=(float)turn;turn=0;
+                if(strafe>1.0f) strafe=1.0f;
+                if(strafe< -1.0f) strafe= -1.0f;
+            }
+            ModernMovementAnalog(turn*move+mouse_turn,forward,strafe,move);
         }
         if(!workshop) {
             ConnectAreas();

@@ -74,14 +74,17 @@ void Save_SetAngleFraction(int fraction) { anglefrac=fraction; }
 /* Modern input shares ClipMove/Thrust's original speed constants and tile
    interactions, but combines translation once per tic. Classic stays above. */
 void ModernMovement(int turn,int forward,int strafe,int move)
+{ ModernMovementAnalog(turn,(float)forward,(float)strafe,move); }
+void ModernMovementAnalog(int turn,float forward,float strafe,int move)
 {
     ControlMovement(turn,0,false);
-    int f=forward*move*(forward<0?100:150),s=strafe*move*150;
-    int speed=abs(f)>abs(s)?abs(f):abs(s);
+    int32_t f=(int32_t)(forward*(float)move*(forward<0.0f?100.0f:150.0f));
+    int32_t s=(int32_t)(strafe*(float)move*150.0f);
+    int32_t speed=abs(f)>abs(s)?abs(f):abs(s);
     if(f && s) { /* Bound the Euclidean speed to the faster component. */
-        int maximum=abs(f)>abs(s)?abs(f):abs(s);
-        int length=(int)ceil(sqrt((double)f*f+(double)s*s));
-        f=(int)((int64_t)f*maximum/length);s=(int)((int64_t)s*maximum/length);
+        int32_t maximum=abs(f)>abs(s)?abs(f):abs(s);
+        int32_t length=(int32_t)ceil(sqrt((double)f*f+(double)s*s));
+        f=(int32_t)((int64_t)f*maximum/length);s=(int32_t)((int64_t)s*maximum/length);
     }
     int32_t dx=FixedByFrac(f,sintable[player.angle+90])+FixedByFrac(s,sintable[(player.angle+270)%360+90]);
     int32_t dy=-FixedByFrac(f,sintable[player.angle])-FixedByFrac(s,sintable[(player.angle+270)%360]);

@@ -16,19 +16,22 @@ static void Pulse(unsigned scan)
     IN_MenuKeyEvent(scan,true);
     IN_MenuKeyEvent(scan,false);
 }
-static bool Gameplay(ui_state state) { return state==UI_GAME || state==UI_DEMO; }
-static bool Confirmation(ui_state state) { return state==UI_CONFIRM; }
+static bool Gameplay(ui_state state) { return state==UI_GAME; }
+static bool Confirmation(ui_state state) { return state==UI_CONFIRM || state==UI_QUICK; }
 static void Confirm(ui_state state)
 {
     /* A confirmation consumes Y/N. Emitting Enter as well leaves a stale key
-       for the next screen; gameplay has no keyboard confirm row. */
+       for the next screen; gameplay has no keyboard confirm row. Attract and
+       message pages advance on any key, so Enter is their virtual confirm. */
     if(Confirmation(state)) Pulse(sc_Y);
+    else if(state==UI_DEMO) Pulse(sc_Enter);
     else if(!Gameplay(state)) Pulse(sc_Enter);
 }
 static void Back(ui_state state)
 {
     if(Confirmation(state)) Pulse(sc_N);
     else if(Gameplay(state)) CT_VirtualAction(CT_MENU);
+    else if(state==UI_DEMO) Pulse(sc_Enter); /* skip the attract sequence */
     else Pulse(sc_Escape);
 }
 static void Weapon(unsigned index)
@@ -38,9 +41,10 @@ static void Weapon(unsigned index)
 }
 void VirtualInput_DispatchUI(ui_state state,unsigned ui,unsigned weapon)
 {
-    if(ui&(W3R_UI_WEAPON_PREV|W3R_UI_WEAPON_NEXT))
+    /* Menu and title-screen touches must never reach gameplay weapon rules. */
+    if(state==UI_GAME && (ui&(W3R_UI_WEAPON_PREV|W3R_UI_WEAPON_NEXT)))
         CT_VirtualWeaponCycle((ui&W3R_UI_WEAPON_NEXT)?1:-1);
-    if(ui&W3R_UI_WEAPON) Weapon(weapon);
+    if(state==UI_GAME && (ui&W3R_UI_WEAPON)) Weapon(weapon);
     /* One menu action: gameplay uses CT_MENU, menus use Escape. Emitting both
        left an Escape pending that could immediately close the opened menu. */
     if(ui&W3R_UI_MENU) {
@@ -59,6 +63,14 @@ void VirtualInput_DispatchUI(ui_state state,unsigned ui,unsigned weapon)
 void VirtualInput_Pump(void)
 {
     TouchOverlay_Pump();
+    /* Editing pauses gameplay and menu activation, including the gamepad:
+       otherwise a held pad could fire or move while the layout is being set. */
+    if(TouchOverlay_EditMode()) {
+        CT_VirtualClear(0);CT_VirtualClear(1);CT_VirtualClearEdges();
+        (void)TouchOverlay_ConsumeUI(NULL);
+        (void)Controller_ConsumeUI(NULL);
+        return;
+    }
     Controller_Pump();
     unsigned touch_weapon=0,pad_weapon=0;
     unsigned ui=TouchOverlay_ConsumeUI(&touch_weapon)|Controller_ConsumeUI(&pad_weapon);
@@ -85,12 +97,16 @@ void VirtualInput_HandleTap(int x,int y)
 }
 void VirtualInput_Clear(void)
 {
+    /* A focus/surface transition while editing abandons the in-progress drag
+       and restores the snapshot. The menu page observes the state change and
+       returns to the regular touch settings page. */
+    TouchOverlay_CancelEdit();
     (void)TouchOverlay_ConsumeUI(NULL);
     (void)Controller_ConsumeUI(NULL);
     TouchOverlay_ClearAll();
     TouchTracker_Reset();
     Controller_ClearTransientState();
-    CT_VirtualClear(0);CT_VirtualClear(1);
+    CT_VirtualClear(0);CT_VirtualClear(1);CT_VirtualClearEdges();
 }
 void VirtualInput_Shutdown(void)
 {

@@ -13,16 +13,58 @@ typedef enum { CT_FORWARD,CT_BACK,CT_LEFT,CT_RIGHT,CT_STRAFE_LEFT,CT_STRAFE_RIGH
 #define CT_VFIRE 1u
 #define CT_VUSE 2u
 #define CT_VRUN 4u
+/* Digital gamepad directions remain explicit so an analogue axis is never
+   mistaken for a full-speed digital press by the original movement code. */
+#define CT_VFORWARD 8u
+#define CT_VBACK 16u
+#define CT_VSTRAFE_LEFT 32u
+#define CT_VSTRAFE_RIGHT 64u
 #define CT_VDEADZONE 0.35f
 /* Touch presentation preferences are engine-independent settings, so the
-   original controls menu can edit them without depending on an SDL module. */
+   original controls menu can edit them without depending on an SDL module.
+   Layout coordinates are thousandths of the Android safe area; storing them
+   as integers keeps the existing bounded TOML parser authoritative. */
 typedef enum { TOUCH_VISIBILITY_AUTOMATIC=0, TOUCH_VISIBILITY_ALWAYS=1, TOUCH_VISIBILITY_HIDDEN=2 } touch_visibility;
+enum { TOUCH_LAYOUT_MOVE,TOUCH_LAYOUT_FIRE,TOUCH_LAYOUT_USE,
+       TOUCH_LAYOUT_WEAPON_PREV,TOUCH_LAYOUT_WEAPON_NEXT,TOUCH_LAYOUT_MENU,
+       TOUCH_LAYOUT_COUNT };
+typedef struct { unsigned x,y,scale; } touch_control_layout;
 typedef struct {
     unsigned visibility,opacity,size,deadzone,sensitivity;
     bool invert;
+    unsigned scale; /* overall control scale, percent */
+    touch_control_layout control[TOUCH_LAYOUT_COUNT];
 } touch_config;
+void TouchConfig_Defaults(touch_config *config);
 void TouchConfig_Get(touch_config *config);
 bool TouchConfig_Set(const touch_config *config);
+void TouchConfig_ResetLayout(touch_config *config);
+/* The original controls menu owns the edit page; the SDL presentation layer
+   owns the actual drag state. This narrow bridge keeps the engine SDL-free. */
+typedef struct {
+    void (*set_editing)(bool);
+    bool (*editing)(void);
+    int (*selection)(void);
+    void (*select)(int);
+    void (*size)(int);
+    void (*nudge)(int,int);
+    void (*mirror)(void);
+    void (*reset)(void);
+    void (*apply)(void);
+    void (*cancel)(void);
+} touch_editor_ops;
+void TouchEditor_Connect(const touch_editor_ops *ops);
+bool TouchEditor_Available(void);
+void TouchEditor_Enter(void);
+bool TouchEditor_Active(void);
+int TouchEditor_Selection(void);
+void TouchEditor_Select(int index);
+void TouchEditor_Size(int direction);
+void TouchEditor_Nudge(int dx,int dy);
+void TouchEditor_Mirror(void);
+void TouchEditor_Reset(void);
+void TouchEditor_Save(void);
+void TouchEditor_Cancel(void);
 const char *TouchConfig_VisibilityName(unsigned visibility);
 unsigned TouchConfig_CycleVisibility(unsigned visibility,int direction);
 typedef struct {
@@ -31,9 +73,17 @@ typedef struct {
     int turn;            /* relative turn counts, consumed once per tic */
     unsigned buttons;    /* CT_V* bitmask */
 } ct_virtual_state;
+/* Normalised analogue translation after dead-zone and diagonal clamping.
+   Source ownership stays inside the input layer: one dominant source wins so
+   two axes can never add up to more than the original maximum speed. */
+typedef struct { float forward,strafe; bool run; } ct_virtual_move;
 /* Source 0 is touch, source 1 is gamepad; each owns independent state. */
 void CT_VirtualSet(unsigned source,const ct_virtual_state *state);
 void CT_VirtualClear(unsigned source);
+/* Drops pending virtual make edges without clearing physical menu keys. Used
+   when an edit/lifecycle transition must abandon device input mid-frame. */
+void CT_VirtualClearEdges(void);
+void CT_VirtualMove(ct_virtual_move *move);
 void CT_VirtualAction(ct_action action); /* one-shot weapon/menu edge */
 /* One-shot owned-weapon cycling request: -1 previous, +1 next. */
 void CT_VirtualWeaponCycle(int direction);

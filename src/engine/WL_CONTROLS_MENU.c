@@ -8,9 +8,22 @@
 #include "ID_US_1.h"
 #include "ID_SD.h"
 #include <stdio.h>
+/* Android gets a compact touch page behind the existing Control menu. The
+   test macro exposes the same page to headless contracts without changing the
+   desktop golden menu, which stays byte-for-byte identical. */
+#if defined(__ANDROID__) || defined(WOLF3D_TOUCH_SETTINGS_TEST)
+#define TOUCH_SETTINGS_PAGE 1
+#else
+#define TOUCH_SETTINGS_PAGE 0
+#endif
 static unsigned row,binding,alternative,control_row;
-static enum { CONTROL_ROOT,CONTROL_OPTIONS,CONTROL_SENSITIVITY } page;
+static bool Draw(void);
+static enum { CONTROL_ROOT,CONTROL_OPTIONS,CONTROL_SENSITIVITY,CONTROL_TOUCH,CONTROL_EDIT } page;
 static bool bindings_page,waiting,conflict;
+#if TOUCH_SETTINGS_PAGE
+static bool DrawTouch(void),DrawEdit(void);
+static int HandleTouch(void),HandleEdit(void);
+#endif
 static const char *KeyName(unsigned key,char text[24])
 {
     if(!key) return "-";
@@ -36,6 +49,138 @@ static void CycleTouchVisibility(int direction)
     touch.visibility=TouchConfig_CycleVisibility(touch.visibility,direction);
     (void)TouchConfig_Set(&touch);
 }
+#if TOUCH_SETTINGS_PAGE
+enum { TOUCH_ROWS=9, EDIT_ROWS=10 };
+static unsigned TouchStep(unsigned value,unsigned minimum,unsigned maximum,unsigned step,int direction)
+{
+    int next=(int)value+(direction<0?-(int)step:(int)step);
+    if(next<(int)minimum) return minimum;
+    if(next>(int)maximum) return maximum;
+    return (unsigned)next;
+}
+static void AdjustTouch(unsigned setting,int direction)
+{
+    touch_config touch;TouchConfig_Get(&touch);
+    switch(setting) {
+    case 0:touch.visibility=TouchConfig_CycleVisibility(touch.visibility,direction<0?-1:1);break;
+    case 1:touch.opacity=TouchStep(touch.opacity,10,100,5,direction);break;
+    case 2:touch.size=TouchStep(touch.size,50,160,5,direction);break;
+    case 3:touch.sensitivity=TouchStep(touch.sensitivity,1,40,1,direction);break;
+    case 4:touch.deadzone=TouchStep(touch.deadzone,0,85,5,direction);break;
+    case 5:touch.invert=!touch.invert;break;
+    case 6:touch.scale=TouchStep(touch.scale,50,160,5,direction);break;
+    case 8:TouchConfig_ResetLayout(&touch);break;
+    default:return;
+    }
+    (void)TouchConfig_Set(&touch);
+}
+static bool DrawTouch(void)
+{
+    ClearMScreen();DrawStripes(10);DrawWindow(20,50,280,124,BKGDCOLOR);
+    fontnumber=1;fontcolor=TEXTCOLOR;
+    if(!VWB_DrawPic(80,0,C_CUSTOMIZEPIC)) return false;
+    fontnumber=0;
+    static const char *const labels[]={"Overlay","Opacity","Control size","Turn speed","Dead zone",
+        "Invert turn","Control scale","Edit Touch Layout","Reset Touch Layout"};
+    touch_config touch;TouchConfig_Get(&touch);
+    for(unsigned i=0;i<TOUCH_ROWS;++i) {
+        fontcolor=i==row?HIGHLIGHT:TEXTCOLOR;int y=52+(int)i*14;char value[32];
+        if(!Text(56,y,labels[i])) return false;
+        if(i==0) (void)snprintf(value,sizeof(value),"%s",TouchConfig_VisibilityName(touch.visibility));
+        else if(i==5) (void)snprintf(value,sizeof(value),"%s",touch.invert?"On":"Off");
+        else if(i>=7) (void)snprintf(value,sizeof(value),"Enter");
+        else {
+            unsigned amount=i==1?touch.opacity:i==2?touch.size:i==3?touch.sensitivity:i==4?touch.deadzone:touch.scale;
+            (void)snprintf(value,sizeof(value),i==3?"%u / 40":"%u%%",amount);
+        }
+        if(!Text(207,y,value)) return false;
+    }
+    if(!VWB_DrawPic(24,50+(int)row*14,MenuCursorPicture())) return false;
+    fontcolor=TEXTCOLOR;return VWB_DrawPic(112,184,C_MOUSELBACKPIC);
+}
+static int HandleTouch(void)
+{
+    if(IN_ConsumePress(sc_Escape)) {
+        (void)SD_PlaySound(ESCPRESSEDSND,0,0);
+        page=CONTROL_OPTIONS;row=6;IN_ClearKeysDown();return Draw()?0:-3;
+    }
+    int direction=MenuNavigation();bool up=direction<0,down=direction>0;
+    bool left=IN_ConsumePress(sc_LeftArrow),right=IN_ConsumePress(sc_RightArrow);
+    bool enter=IN_ConsumePress(sc_Enter);
+    if(up || down) { MenuCursorMoved();(void)SD_PlaySound(MOVEGUN1SND,0,0);row=(row+(up?TOUCH_ROWS-1U:1U))%TOUCH_ROWS; }
+    if(row==7 && enter && TouchEditor_Available()) {
+        TouchEditor_Enter();page=CONTROL_EDIT;row=0;
+        (void)SD_PlaySound(SHOOTSND,0,0);IN_ClearKeysDown();return Draw()?0:-3;
+    }
+    if(left || right || enter) {
+        if(row<7 || row==8) AdjustTouch(row,left?-1:1);
+        (void)SD_PlaySound(SHOOTSND,0,0);
+        IN_ClearKeysDown();
+    }
+    return !(up || down || left || right || enter) || Draw()?0:-3;
+}
+static bool DrawEdit(void)
+{
+    static const char *const control_names[]={"Move","Fire","Interact","Prev weapon","Next weapon","Pause"};
+    static const char *const labels[]={"Control","Size","Opacity preview","Handedness",
+        "Move left","Move right","Move up","Move down","Save","Cancel"};
+    ClearMScreen();DrawStripes(10);DrawWindow(20,50,280,124,BKGDCOLOR);
+    fontnumber=1;fontcolor=TEXTCOLOR;
+    if(!VWB_DrawPic(80,0,C_CUSTOMIZEPIC)) return false;
+    fontnumber=0;
+    touch_config touch;TouchConfig_Get(&touch);
+    int selection=TouchEditor_Selection();
+    for(unsigned i=0;i<EDIT_ROWS;++i) {
+        fontcolor=i==row?HIGHLIGHT:TEXTCOLOR;int y=52+(int)i*12;char value[32];
+        if(!Text(56,y,labels[i])) return false;
+        if(i==0) (void)snprintf(value,sizeof(value),"%s",control_names[selection>=0 && selection<6?selection:0]);
+        else if(i==1) (void)snprintf(value,sizeof(value),"%u%%",touch.control[selection>=0 && selection<6?selection:0].scale);
+        else if(i==2) (void)snprintf(value,sizeof(value),"%u%%",touch.opacity);
+        else if(i==3) (void)snprintf(value,sizeof(value),"%s",touch.control[TOUCH_LAYOUT_MOVE].x>=500U?"Left":"Right");
+        else if(i>=4 && i<8) (void)snprintf(value,sizeof(value),"Enter");
+        else (void)snprintf(value,sizeof(value),"%s",i==8?"Apply":"Restore");
+        if(!Text(207,y,value)) return false;
+    }
+    if(!VWB_DrawPic(24,50+(int)row*12,MenuCursorPicture())) return false;
+    fontcolor=TEXTCOLOR;return VWB_DrawPic(112,184,C_MOUSELBACKPIC);
+}
+static int HandleEdit(void)
+{
+    /* A lifecycle clear can cancel editing outside this menu. Return exactly
+       once instead of leaving a page that no longer has an active editor. */
+    if(!TouchEditor_Active()) { page=CONTROL_TOUCH;row=7;return Draw()?0:-3; }
+    if(IN_ConsumePress(sc_Escape)) {
+        (void)SD_PlaySound(ESCPRESSEDSND,0,0);TouchEditor_Cancel();
+        page=CONTROL_TOUCH;row=7;IN_ClearKeysDown();return Draw()?0:-3;
+    }
+    int direction=MenuNavigation();bool up=direction<0,down=direction>0;
+    bool left=IN_ConsumePress(sc_LeftArrow),right=IN_ConsumePress(sc_RightArrow);
+    bool enter=IN_ConsumePress(sc_Enter);
+    if(up || down) { MenuCursorMoved();(void)SD_PlaySound(MOVEGUN1SND,0,0);row=(row+(up?EDIT_ROWS-1U:1U))%EDIT_ROWS; }
+    if(left || right) {
+        int delta=left?-1:1;
+        if(row==0) {
+            int next=TouchEditor_Selection()+delta;
+            if(next<0) next=TOUCH_LAYOUT_COUNT-1;
+            if(next>=TOUCH_LAYOUT_COUNT) next=0;
+            TouchEditor_Select(next);
+        } else if(row==1) TouchEditor_Size(delta);
+        else if(row==2) AdjustTouch(1,delta);
+        else if(row==3) TouchEditor_Mirror();
+    }
+    if(enter) {
+        if(row>=4 && row<8) {
+            static const int moves[4][2]={{-1,0},{1,0},{0,-1},{0,1}};
+            TouchEditor_Nudge(moves[row-4][0],moves[row-4][1]);
+        } else if(row==8) { TouchEditor_Save();page=CONTROL_TOUCH;row=7; }
+        else if(row==9) { TouchEditor_Cancel();page=CONTROL_TOUCH;row=7; }
+    }
+    if(up || down || left || right || enter) {
+        (void)SD_PlaySound(SHOOTSND,0,0);IN_ClearKeysDown();return Draw()?0:-3;
+    }
+    return 0;
+}
+#endif
 static bool DrawOptions(void)
 {
     ClearMScreen();DrawStripes(10);DrawWindow(20,50,280,124,BKGDCOLOR);
@@ -80,6 +225,10 @@ static bool ControlActive(unsigned item)
 { return item==0 || item==5 || (item==4 && CT_MouseEnabled()) || (item==6 && Display_Available()); }
 static bool Draw(void)
 {
+#if TOUCH_SETTINGS_PAGE
+    if(page==CONTROL_TOUCH) return DrawTouch();
+    if(page==CONTROL_EDIT) return DrawEdit();
+#endif
     if(page==CONTROL_OPTIONS) return DrawOptions();
     ClearMScreen();fontnumber=1;fontcolor=TEXTCOLOR;
     if(!VWB_DrawPic(112,184,C_MOUSELBACKPIC)) return false;
@@ -108,7 +257,11 @@ static bool Draw(void)
 bool DrawControlsMenu(void) { return Draw(); }
 bool ResumeControlsMenu(void) { IN_ClearKeysDown();return Draw(); }
 bool BeginControlsMenu(void)
-{ MenuCursorMoved();control_row=row=0;page=CONTROL_ROOT;bindings_page=waiting=conflict=false;return ResumeControlsMenu(); }
+{
+    if(TouchEditor_Active()) TouchEditor_Cancel();
+    MenuCursorMoved();control_row=row=0;page=CONTROL_ROOT;bindings_page=waiting=conflict=false;
+    return ResumeControlsMenu();
+}
 static int HandleOptions(void)
 {
     if(waiting) {
@@ -150,7 +303,14 @@ static int HandleOptions(void)
         } else if(row==3) CT_SetInvert(!CT_Invert());
         else if(row==4 && enter) CT_Reset(CT_Preset());
         else if(row==5 && enter) { bindings_page=true;binding=alternative=0; }
-        else if(row==6) CycleTouchVisibility(left?-1:1);
+        else if(row==6) {
+#if TOUCH_SETTINGS_PAGE
+            if(enter) { page=CONTROL_TOUCH;row=0; }
+            else CycleTouchVisibility(left?-1:1);
+#else
+            CycleTouchVisibility(left?-1:1);
+#endif
+        }
         else if(row==7 && enter) return 2;
         if(enter) (void)SD_PlaySound(SHOOTSND,0,0);
         IN_ClearKeysDown();
@@ -160,6 +320,10 @@ static int HandleOptions(void)
 
 int HandleControlsMenu(void)
 {
+#if TOUCH_SETTINGS_PAGE
+    if(page==CONTROL_TOUCH) return HandleTouch();
+    if(page==CONTROL_EDIT) return HandleEdit();
+#endif
     if(page==CONTROL_OPTIONS) {
         int action=HandleOptions();
         if(action==-1) { page=CONTROL_ROOT;IN_ClearKeysDown();return Draw()?0:-3; }

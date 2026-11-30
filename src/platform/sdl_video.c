@@ -106,6 +106,12 @@ static unsigned fault;
 uint64_t VL_TestSceneUploads(void) { return high_uploads; }
 void VL_TestDisplayFailure(unsigned operation) { fault=operation; }
 void VL_TestExpireDisplayRequest(void) { request_deadline=0; }
+void VL_TestAppliedPresentation(int *width,int *height,int *mode)
+{
+    if(width) *width=applied_w;
+    if(height) *height=applied_h;
+    if(mode) *mode=(int)applied_mode;
+}
 static bool Fail(unsigned operation) { if(fault!=operation) return false;fault=0;SDL_SetError("Injected display failure");return true; }
 #else
 static bool Fail(unsigned operation) { (void)operation;return false; }
@@ -414,6 +420,9 @@ bool VL_StartupWithContext(const game_context_t *ctx)
                                 SDL_TEXTUREACCESS_STREAMING, W3R_SCREEN_WIDTH, W3R_SCREEN_HEIGHT);
     if (!texture || !SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST) ||
         !ApplyPresentation()) goto failed;
+    /* Editor bridge is inert on desktop because the extra menu rows are
+       compiled out; registering it here keeps the engine SDL-independent. */
+    TouchOverlay_ConnectEditor();
 #ifdef __ANDROID__
     Controller_Init();
     TouchOverlay_ClearAll();
@@ -543,15 +552,49 @@ static bool VL_DrawScreen(void)
 }
 
 static void SyncCapture(void) { RefreshDisplay();IN_SDLCapture(window,CT_Gameplay() && !pending,!pending); }
+#if defined(__ANDROID__) || defined(WOLF3D_TOUCH_COMPOSITION_TEST)
+/* The overlay is an independent full-output composition pass.SDL logical
+   presentation belongs to the original game and can letterbox or crop; draw
+   the controller only after temporarily restoring full-output coordinates,
+   then put every renderer state field back so the presentation cache remains
+   authoritative for the next frame. */
+static void DrawOverlayPass(void)
+{
+    if(!renderer) return;
+    int output_w=0,output_h=0;
+    if(!SDL_GetRenderOutputSize(renderer,&output_w,&output_h) || output_w<1 || output_h<1) return;
+    /* The game owns logical presentation; save only the drawing state the
+       overlay actually changes. Its viewport/scale/clip baseline is unset,
+       neutral and disabled respectively. */
+    SDL_BlendMode blend=SDL_BLENDMODE_NONE;
+    SDL_Color colour={0,0,0,0};
+    bool have_blend=SDL_GetRenderDrawBlendMode(renderer,&blend);
+    bool have_colour=SDL_GetRenderDrawColor(renderer,&colour.r,&colour.g,&colour.b,&colour.a);
+    if(!SDL_SetRenderLogicalPresentation(renderer,0,0,SDL_LOGICAL_PRESENTATION_DISABLED)) return;
+    (void)SDL_SetRenderViewport(renderer,NULL);
+    (void)SDL_SetRenderScale(renderer,1.0f,1.0f);
+    (void)SDL_SetRenderClipRect(renderer,NULL);
+    TouchOverlay_Draw(renderer);
+    /* Restore from the cache used to draw the game frame. SDL can reset the
+       renderer view asynchronously (surface recreation on Android); copying
+       that reset state here would leave every later frame unscaled. */
+    (void)SDL_SetRenderLogicalPresentation(renderer,applied_w,applied_h,applied_mode);
+    (void)SDL_SetRenderViewport(renderer,NULL);
+    (void)SDL_SetRenderScale(renderer,1.0f,1.0f);
+    (void)SDL_SetRenderClipRect(renderer,NULL);
+    if(have_colour) (void)SDL_SetRenderDrawColor(renderer,colour.r,colour.g,colour.b,colour.a);
+    if(have_blend) (void)SDL_SetRenderDrawBlendMode(renderer,blend);
+}
+#endif
 bool VW_UpdateScreen(void)
 {
     SyncCapture();Audio_Pump();
     if(!VL_DrawScreen()) return false;
     Audio_Pump();
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(WOLF3D_TOUCH_COMPOSITION_TEST)
     /* Composition boundary: overlay sits above the untouched game frame and
        disappears completely before the final present when hidden. */
-    TouchOverlay_Draw(renderer);
+    DrawOverlayPass();
 #endif
     uint64_t start=SDL_GetTicksNS();bool ok=SDL_RenderPresent(renderer);
     present_ns=SDL_GetTicksNS()-start;

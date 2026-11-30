@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import unittest
 from audio_fixtures import audio_files
+from game_fixtures import finale_files
 from test_engine import ROOT, fixtures
 
 
@@ -22,7 +23,7 @@ class AndroidTests(unittest.TestCase):
         cls.addClassCleanup(cls.build.cleanup)
         cls.binary = Path(cls.build.name) / 'android-tests'
         flags = ['-std=c11', '-Wall', '-Wextra', '-Wpedantic', '-Wconversion', '-Wshadow', '-Werror', '-g',
-                 '-DWOLF3D_DISPLAY_TEST']
+                 '-DWOLF3D_DISPLAY_TEST', '-DWOLF3D_TOUCH_SETTINGS_TEST', '-DWOLF3D_TOUCH_COMPOSITION_TEST']
         if os.environ.get('SANITIZE') == '1':
             flags += ['-fsanitize=address,undefined', '-fno-omit-frame-pointer']
         sources = sorted(p for p in (ROOT / 'src').rglob('*.c') if p.name != 'main.c')
@@ -44,6 +45,41 @@ class AndroidTests(unittest.TestCase):
 
     def test_touch_overlay_visibility_and_finger_ownership(self):
         self.run_mode('overlay')
+
+    def test_touch_geometry_and_independent_composition(self):
+        self.run_mode('overlay_geometry')
+
+    def test_touch_turn_reaches_classic_and_modern_gameplay(self):
+        with tempfile.TemporaryDirectory(prefix='w3r-android-turn-') as directory:
+            root = Path(directory)
+            data = root / 'data'
+            slots = root / 'slots'
+            data.mkdir()
+            slots.mkdir()
+            finale_files(data)
+            self.run_mode('touch_gameplay', str(data), str(slots))
+
+    def test_touch_menu_settings_and_input_dispatch(self):
+        with tempfile.TemporaryDirectory(prefix='w3r-android-menu-') as directory:
+            data = Path(directory)
+            finale_files(data)
+            self.run_mode('touch_menu', str(data))
+
+    def test_touch_use_reaches_original_world_actions(self):
+        with tempfile.TemporaryDirectory(prefix='w3r-android-use-') as directory:
+            root = Path(directory)
+            data = root / 'data'
+            slots = root / 'slots'
+            data.mkdir()
+            slots.mkdir()
+            finale_files(data)
+            self.run_mode('touch_use', str(data), str(slots))
+
+    def test_layout_editor_save_cancel_reset_and_lifecycle(self):
+        with tempfile.TemporaryDirectory(prefix='w3r-android-layout-') as directory:
+            data = Path(directory)
+            finale_files(data)
+            self.run_mode('layout_editor', str(data))
 
     def test_gamepad_deadzone_and_transient_state(self):
         self.run_mode('controller')

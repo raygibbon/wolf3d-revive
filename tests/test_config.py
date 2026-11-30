@@ -49,16 +49,24 @@ class ConfigTests(unittest.TestCase):
         self.write('[display]\nrenderer="invalid"\nrender_auto=1\nrender_width=1234\nrender_height=999\naspect_ratio="0:0"\nfilter="cubic"\nsmooth_rendering="yes"\nvsync="yes"\n')
         s=self.run_config();self.assertEqual((s['high_resolution'],s['render_auto'],s['render_width'],s['render_height'],s['aspect'],s['linear'],s['vsync'],s['smooth']),(0,0,640,480,0,0,0,0))
 
+    defaults={'visibility':0,'opacity':25,'size':100,'deadzone':30,'sensitivity':10,'invert':0,'scale':100,
+              'controls':[[150,640,100],[890,850,100],[680,880,100],[400,910,100],[510,910,100],[940,80,100]]}
     def test_touch_defaults(self):
-        s=self.run_config();self.assertEqual(s['touch'],{'visibility':0,'opacity':65,'size':100,'deadzone':30,'sensitivity':10,'invert':0})
+        s=self.run_config();self.assertEqual(s['touch'],self.defaults)
     def test_touch_load_clamp_and_save_roundtrip(self):
-        self.write('[touch]\nvisibility="always"\nopacity=42\nsize=130\ndeadzone=55\nsensitivity=17\ninvert_horizontal=true\n')
-        s=self.run_config();self.assertEqual(s['touch'],{'visibility':1,'opacity':42,'size':130,'deadzone':55,'sensitivity':17,'invert':1})
+        self.write('[touch]\nvisibility="always"\nopacity=42\nsize=130\ndeadzone=55\nsensitivity=17\ninvert_horizontal=true\nscale=120\nmove_x=175\nmove_y=625\nmove_scale=115\nmenu_x=925\n')
+        expected=dict(self.defaults,visibility=1,opacity=42,size=130,deadzone=55,sensitivity=17,invert=1,scale=120,
+                      controls=[[175,625,100] if i==0 else [925,80,100] if i==5 else c for i,c in enumerate(self.defaults['controls'])])
+        expected['controls'][0][2]=115
+        s=self.run_config();self.assertEqual(s['touch'],expected)
         self.run_config('migrate');parsed=tomllib.loads(self.path.read_text())['touch']
-        self.assertEqual(parsed,{'visibility':'always','opacity':42,'size':130,'deadzone':55,'sensitivity':17,'invert_horizontal':True})
-        s=self.run_config('touch');self.assertEqual(s['touch'],{'visibility':1,'opacity':42,'size':130,'deadzone':55,'sensitivity':17,'invert':1})
-        self.write('[touch]\nvisibility="bogus"\nopacity=5\nsize=999\ndeadzone=200\nsensitivity=0\ninvert_horizontal="yes"\n')
-        s=self.run_config();self.assertEqual(s['touch'],{'visibility':0,'opacity':65,'size':100,'deadzone':30,'sensitivity':10,'invert':0})
+        self.assertEqual(parsed['scale'],120)
+        self.assertEqual(parsed['move_x'],175)
+        self.assertEqual(parsed['move_scale'],115)
+        self.assertEqual(parsed['menu_x'],925)
+        s=self.run_config('touch');self.assertEqual(s['touch'],expected)
+        self.write('[touch]\nvisibility="bogus"\nopacity=5\nsize=999\ndeadzone=200\nsensitivity=0\ninvert_horizontal="yes"\nscale=999\nmove_x=2000\nmove_y=-1\nmove_scale=5\n')
+        s=self.run_config();self.assertEqual(s['touch'],self.defaults)
     def test_obsolete_frame_limit_migration(self):
         self.write('[display]\nsmooth_rendering=true\npresentation_fps=165\n')
         state=self.run_config('migrate');self.assertTrue(state['smooth'])

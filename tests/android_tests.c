@@ -21,11 +21,13 @@
 #include "engine/WL_CONTROLS.h"
 #include "engine/WL_MAIN.h"
 #include "engine/WL_MENU.h"
+#include "engine/WL_SAVE.h"
 #include <SDL3/SDL.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#define CHECK(x) do { if(!(x)) { fprintf(stderr,"%d: %s (%s)\n",__LINE__,#x,SDL_GetError());exit(1); } } while(0)
+#define CHECK(x) do { if(!(x)) { fprintf(stderr,"%d: %s (%s; %s)\n",__LINE__,#x,CA_Error(),SDL_GetError());exit(1); } } while(0)
 
 static const char *const wl6_names[]={
     "AUDIOHED.WL6","AUDIOT.WL6","GAMEMAPS.WL6","MAPHEAD.WL6",
@@ -192,6 +194,36 @@ static void ImportTests(const char *root)
     Path(path,sizeof(path),destination,"AUDIOHED.WL6");CHECK(ReadByte(path)=='B');
 }
 
+static touch_config DefaultTouch(void)
+{
+    touch_config config;TouchConfig_Defaults(&config);return config;
+}
+static bool MovingForward(void)
+{
+    ct_virtual_move move;CT_VirtualMove(&move);return move.forward>0.5f;
+}
+static bool TapControl(w3r_finger_id finger,int role)
+{
+    float x,y,r;
+    if(!TouchOverlay_ControlBounds(role,&x,&y,&r)) return false;
+    TouchOverlay_FingerDown(finger,x/960.0f,y/720.0f);
+    return TouchOverlay_FingerHeld(finger);
+}
+static void DragControl(w3r_finger_id finger,int role,float nx,float ny)
+{
+    float x,y,r;CHECK(TouchOverlay_ControlBounds(role,&x,&y,&r));
+    TouchOverlay_FingerDown(finger,x/960.0f,y/720.0f);
+    TouchOverlay_FingerMove(finger,nx,ny);
+    TouchOverlay_FingerUp(finger,false);
+}
+static bool SameLayout(const touch_config *a,const touch_config *b)
+{
+    if(a->scale!=b->scale) return false;
+    for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i)
+        if(a->control[i].x!=b->control[i].x || a->control[i].y!=b->control[i].y ||
+           a->control[i].scale!=b->control[i].scale) return false;
+    return true;
+}
 static void Virtual(void)
 {
     CT_Clear();
@@ -200,19 +232,44 @@ static void Virtual(void)
     ct_virtual_state state;memset(&state,0,sizeof(state));
     state.deadzone=0.3f;state.move_y=1.0f;
     CT_VirtualSet(0,&state);
-    CHECK(CT_Down(CT_FORWARD) && !CT_Down(CT_BACK));
-    CT_VirtualClear(0);CHECK(!CT_Down(CT_FORWARD));
+    ct_virtual_move move;CT_VirtualMove(&move);
+    CHECK(move.forward>0.99f && move.strafe==0.0f && !CT_Down(CT_FORWARD));
+    CT_VirtualClear(0);CT_VirtualMove(&move);CHECK(move.forward==0.0f);
     state.move_y= -1.0f;state.move_x=1.0f;state.buttons=CT_VFIRE|CT_VUSE|CT_VRUN;
-    CT_VirtualSet(1,&state);
-    CHECK(CT_Down(CT_BACK) && CT_Down(CT_STRAFE_RIGHT) &&
+    CT_VirtualSet(1,&state);CT_VirtualMove(&move);
+    CHECK(move.forward< -0.7f && move.strafe>0.7f &&
+          sqrtf(move.forward*move.forward+move.strafe*move.strafe)<=1.001f &&
           CT_Down(CT_FIRE) && CT_Down(CT_USE) && CT_Down(CT_RUN));
-    state.move_y=1.0f;state.move_x=0.0f;state.buttons=0;
+    /* Gamepad D-pad directions are digital; analogue axes never masquerade
+       as full-speed digital presses. */
+    state.buttons=CT_VFORWARD|CT_VSTRAFE_RIGHT;state.move_x=state.move_y=0.0f;
+    CT_VirtualSet(1,&state);
+    CHECK(CT_Down(CT_FORWARD) && CT_Down(CT_STRAFE_RIGHT) && !CT_Down(CT_BACK));
+    /* A dominant analogue source wins; adding two sources cannot speed up. */
+    memset(&state,0,sizeof(state));state.deadzone=0.3f;state.move_y=0.5f;
     CT_VirtualSet(0,&state);
-    CHECK(CT_Down(CT_FORWARD) && CT_Down(CT_BACK)); /* independent sources */
+    memset(&state,0,sizeof(state));state.deadzone=0.3f;state.move_x=1.0f;state.move_y=1.0f;
+    CT_VirtualSet(1,&state);CT_VirtualMove(&move);
+    CHECK(move.forward>0.0f && move.strafe>0.0f &&
+          sqrtf(move.forward*move.forward+move.strafe*move.strafe)<=1.001f);
+    state.move_y= -1.0f;state.move_x= -1.0f;
+    CT_VirtualSet(1,&state);CT_VirtualMove(&move);CHECK(move.forward<0.0f && move.strafe<0.0f);
     CT_VirtualClear(0);CT_VirtualClear(1);CT_Clear();
     /* A zero deadzone means an inactive source even with a non-zero axis. */
     memset(&state,0,sizeof(state));state.move_y=1.0f;
-    CT_VirtualSet(0,&state);CHECK(!CT_Down(CT_FORWARD));CT_VirtualClear(0);
+    CT_VirtualSet(0,&state);CT_VirtualMove(&move);CHECK(move.forward==0.0f);CT_VirtualClear(0);
+    /* Virtual Fire and Use generate one engine make edge per press. Holding
+       a level and calling Set repeatedly never fires again until release. */
+    CT_Clear();memset(&state,0,sizeof(state));state.deadzone=0.3f;state.buttons=CT_VUSE|CT_VFIRE;
+    CT_VirtualSet(0,&state);
+    CHECK(CT_Pressed(CT_USE) && !CT_Pressed(CT_USE));
+    CHECK(CT_Pressed(CT_FIRE) && !CT_Pressed(CT_FIRE));
+    CT_VirtualSet(0,&state);CT_EndTic();
+    CHECK(!CT_Pressed(CT_USE) && !CT_Pressed(CT_FIRE));
+    state.buttons=0;CT_VirtualSet(0,&state);
+    state.buttons=CT_VUSE;CT_VirtualSet(0,&state);
+    CHECK(CT_Pressed(CT_USE) && !CT_Pressed(CT_USE));
+    CT_Clear();
     /* One-shot edges are consumed exactly once. */
     CT_EndTic();CT_VirtualAction(CT_WEAPON2);
     CHECK(CT_Pressed(CT_WEAPON2) && !CT_Pressed(CT_WEAPON2));
@@ -245,6 +302,23 @@ static void Virtual(void)
     CT_Clear();
 }
 
+static int TurnDrag(int w,int h,unsigned finger,float start_x,unsigned steps,float step,bool invert)
+{
+    touch_config config=DefaultTouch();
+    config.visibility=TOUCH_VISIBILITY_ALWAYS;config.sensitivity=1;config.invert=invert;
+    CHECK(TouchConfig_Set(&config));
+    TouchOverlay_SetLayout(w,h,0,0,w,h);TouchOverlay_SetMenuMode(false);
+    TouchOverlay_SetControllerCount(0);TouchOverlay_ClearAll();CT_Clear();
+    TouchOverlay_FingerDown(finger,start_x,0.40f);
+    CHECK(TouchOverlay_FingerHeld(finger));
+    int total=0;
+    for(unsigned i=0;i<steps;++i) {
+        TouchOverlay_FingerMove(finger,start_x+step*(float)(i+1),0.40f);
+        TouchOverlay_Pump();total+=CT_MouseTurn();
+    }
+    TouchOverlay_FingerUp(finger,false);
+    return total;
+}
 static void Overlay(void)
 {
     touch_config config;TouchConfig_Get(&config);
@@ -255,67 +329,486 @@ static void Overlay(void)
     TouchOverlay_SetControllerCount(1);CHECK(!TouchOverlay_Visible());
     config.visibility=TOUCH_VISIBILITY_ALWAYS;CHECK(TouchConfig_Set(&config));CHECK(TouchOverlay_Visible());
     config.visibility=TOUCH_VISIBILITY_HIDDEN;CHECK(TouchConfig_Set(&config));CHECK(!TouchOverlay_Visible());
-    CHECK(!TouchConfig_Set(&(touch_config){3,50,100,30,10,false}));
-    touch_config extreme={TOUCH_VISIBILITY_AUTOMATIC,5,999,200,0,false};
+    touch_config invalid=DefaultTouch();invalid.visibility=3;
+    CHECK(!TouchConfig_Set(&invalid));
+    touch_config extreme=DefaultTouch();
+    extreme.opacity=5;extreme.size=999;extreme.deadzone=200;extreme.sensitivity=0;
     CHECK(TouchConfig_Set(&extreme));TouchConfig_Get(&config);
     CHECK(config.opacity==10 && config.size==160 && config.deadzone==85 && config.sensitivity==1);
-    touch_config defaults={TOUCH_VISIBILITY_AUTOMATIC,65,100,30,10,false};
+    touch_config defaults=DefaultTouch();
     CHECK(TouchConfig_Set(&defaults));TouchOverlay_SetControllerCount(0);
     CHECK(TouchOverlay_Visible());CT_Clear();
 
+    /* Relative turn retains its sub-count remainder across presentation pumps.
+       Twenty tiny drags must turn as much as one equivalent large drag, and a
+       wider display must not multiply the same normalised finger motion. */
+    int split=TurnDrag(960,720,1,0.60f,20,0.004f,false);
+    int single=TurnDrag(960,720,1,0.60f,1,0.080f,false);
+    int wide=TurnDrag(1920,1080,1,0.60f,20,0.004f,false);
+    int inverted=TurnDrag(960,720,1,0.60f,20,0.004f,true);
+    CHECK(split==19 && single==19 && wide==19 && inverted== -19);
+    CHECK(TouchConfig_Set(&defaults));
+
     /* Two fingers own independent controls simultaneously. */
-    TouchOverlay_FingerDown(1,0.18f,0.66f);CHECK(TouchOverlay_FingerHeld(1));
-    TouchOverlay_FingerMove(1,0.18f,0.50f);TouchOverlay_Pump();CHECK(CT_Down(CT_FORWARD));
-    TouchOverlay_FingerDown(2,0.88f,0.52f);TouchOverlay_Pump();CHECK(CT_Down(CT_FIRE));
-    TouchOverlay_FingerUp(2,false);TouchOverlay_Pump();
-    CHECK(!CT_Down(CT_FIRE) && CT_Down(CT_FORWARD) && !TouchOverlay_FingerHeld(2));
-    TouchOverlay_FingerUp(1,true);TouchOverlay_Pump();CHECK(!CT_Down(CT_FORWARD));
+    TouchOverlay_SetLayout(960,720,0,0,960,720);TouchOverlay_ClearAll();CT_Clear();
+    TouchOverlay_FingerDown(1,0.15f,0.64f);CHECK(TouchOverlay_FingerHeld(1));
+    TouchOverlay_FingerMove(1,0.15f,0.50f);TouchOverlay_Pump();CHECK(MovingForward());
+    TouchOverlay_FingerDown(2,0.89f,0.85f);TouchOverlay_Pump();CHECK(CT_Down(CT_FIRE));
+    TouchOverlay_FingerUp(2,false);TouchOverlay_Pump();CT_EndTic();
+    CHECK(!CT_Down(CT_FIRE) && MovingForward() && !TouchOverlay_FingerHeld(2));
+    TouchOverlay_FingerUp(1,true);TouchOverlay_Pump();CHECK(!MovingForward());
     /* A repeated finger id cannot own a second control. Full-width SDL finger
        ids must not be truncated to an int-sized slot key. */
-    const SDL_FingerID wide=(SDL_FingerID)UINT64_C(0x1abcdef012345678);
-    TouchOverlay_FingerDown(wide,0.88f,0.52f);TouchOverlay_FingerDown(wide,0.88f,0.52f);
-    TouchOverlay_Pump();CHECK(TouchOverlay_FingerHeld(wide) && CT_Down(CT_FIRE));
-    TouchOverlay_FingerUp(wide,true);TouchOverlay_Pump();CHECK(!CT_Down(CT_FIRE));
+    const SDL_FingerID wide_id=(SDL_FingerID)UINT64_C(0x1abcdef012345678);
+    TouchOverlay_FingerDown(wide_id,0.89f,0.85f);TouchOverlay_FingerDown(wide_id,0.89f,0.85f);
+    TouchOverlay_Pump();CHECK(TouchOverlay_FingerHeld(wide_id) && CT_Down(CT_FIRE));
+    TouchOverlay_FingerUp(wide_id,true);TouchOverlay_Pump();CT_EndTic();CHECK(!CT_Down(CT_FIRE));
 
     /* A second finger on the same control is aggregated, and taking the first
        away cannot strand the other finger's held action. */
-    TouchOverlay_FingerDown(3,0.18f,0.66f);
-    TouchOverlay_FingerDown(4,0.18f,0.66f);
-    TouchOverlay_FingerMove(4,0.18f,0.50f);TouchOverlay_Pump();CHECK(CT_Down(CT_FORWARD));
-    TouchOverlay_FingerUp(3,false);TouchOverlay_Pump();CHECK(CT_Down(CT_FORWARD));
-    TouchOverlay_FingerUp(4,false);TouchOverlay_Pump();CHECK(!CT_Down(CT_FORWARD));
+    TouchOverlay_FingerDown(3,0.15f,0.64f);
+    TouchOverlay_FingerDown(4,0.15f,0.64f);
+    TouchOverlay_FingerMove(4,0.15f,0.50f);TouchOverlay_Pump();CHECK(MovingForward());
+    TouchOverlay_FingerUp(3,false);TouchOverlay_Pump();CHECK(MovingForward());
+    TouchOverlay_FingerUp(4,false);TouchOverlay_Pump();CHECK(!MovingForward());
 
     /* Changing visibility clears held controls and queued UI edges. */
-    TouchOverlay_FingerDown(9,0.88f,0.52f);CHECK(TouchOverlay_FingerHeld(9));
+    TouchOverlay_FingerDown(9,0.89f,0.85f);CHECK(TouchOverlay_FingerHeld(9));
     config.visibility=TOUCH_VISIBILITY_HIDDEN;CHECK(TouchConfig_Set(&config));
-    TouchOverlay_Pump();CHECK(!TouchOverlay_FingerHeld(9) && !CT_Down(CT_FIRE));
+    TouchOverlay_Pump();CT_EndTic();CHECK(!TouchOverlay_FingerHeld(9) && !CT_Down(CT_FIRE));
     CHECK(TouchConfig_Set(&defaults));TouchOverlay_SetControllerCount(0);
 
-    /* Menus are not decorated; a tap is delivered once in original geometry space. */
-    TouchOverlay_SetMenuMode(true);TouchOverlay_ClearAll();
+    /* Visible menu controls map to original menu actions; no gameplay action
+       survives a menu pump. A tap outside them still reaches original pixels. */
+    TouchOverlay_SetMenuMode(true);TouchOverlay_ClearAll();CT_Clear();
+    TouchOverlay_FingerDown(20,0.89f,0.85f); /* fire = confirm */
+    CHECK((TouchOverlay_ConsumeUI(NULL)&W3R_UI_CONFIRM)!=0);
+    TouchOverlay_FingerUp(20,false);
+    TouchOverlay_FingerDown(21,0.68f,0.88f); /* interact = back */
+    CHECK((TouchOverlay_ConsumeUI(NULL)&W3R_UI_BACK)!=0);
+    TouchOverlay_FingerUp(21,false);
+    TouchOverlay_FingerDown(22,0.15f,0.64f);
+    TouchOverlay_FingerMove(22,0.15f,0.50f);TouchOverlay_Pump();
+    CHECK((TouchOverlay_ConsumeUI(NULL)&W3R_UI_UP)!=0);
+    CHECK(!CT_Down(CT_FORWARD) && !CT_Down(CT_FIRE) && CT_MouseTurn()==0);
+    TouchOverlay_FingerUp(22,false);
+    TouchOverlay_FingerDown(23,0.40f,0.91f); /* weapon cycle is gameplay-only */
+    CHECK(TouchOverlay_ConsumeUI(NULL)==0);
+    TouchOverlay_FingerUp(23,false);
     TouchOverlay_FingerDown(4,0.5f,0.5f);
     float nx= -1.0f,ny= -1.0f;
     CHECK(TouchOverlay_ConsumeTap(&nx,&ny) && nx>0.49f && nx<0.51f && ny>0.49f && ny<0.51f);
     CHECK(!TouchOverlay_ConsumeTap(&nx,&ny));
     TouchOverlay_FingerUp(4,false);TouchOverlay_SetMenuMode(false);
-    /* With the overlay hidden, only the documented recovery hotspot is live. */
+
+    /* Manual Off keeps a visible recovery hotspot; controller hand-off does
+       not leave an arbitrary hidden navigation region. */
     config.visibility=TOUCH_VISIBILITY_HIDDEN;CHECK(TouchConfig_Set(&config));TouchOverlay_ClearAll();
-    TouchOverlay_FingerDown(5,0.02f,0.02f);
+    TouchOverlay_FingerDown(5,0.07f,0.07f);
     CHECK((TouchOverlay_ConsumeUI(NULL)&W3R_UI_MENU)!=0);
     TouchOverlay_FingerUp(5,false);
     TouchOverlay_FingerDown(6,0.5f,0.5f);CHECK(TouchOverlay_ConsumeUI(NULL)==0);
     TouchOverlay_FingerUp(6,false);TouchOverlay_ClearAll();
     CHECK(TouchConfig_Set(&defaults));TouchOverlay_SetControllerCount(0);
-    /* Consuming with a NULL weapon sink must drop the pending weapon index too. */
-    TouchOverlay_FingerDown(7,0.40f,0.88f); /* weapon 1 */
-    CHECK((TouchOverlay_ConsumeUI(NULL)&W3R_UI_WEAPON)!=0);
-    TouchOverlay_FingerUp(7,false);
-    TouchOverlay_FingerDown(8,0.94f,0.09f); /* menu edge, no weapon */
+    TouchOverlay_FingerDown(7,0.40f,0.91f); /* weapon previous */
     unsigned weapon=99;unsigned ui=TouchOverlay_ConsumeUI(&weapon);
+    CHECK((ui&W3R_UI_WEAPON_PREV)!=0 && weapon==0);
+    TouchOverlay_FingerUp(7,false);
+    TouchOverlay_FingerDown(8,0.94f,0.08f); /* menu edge, no weapon */
+    ui=TouchOverlay_ConsumeUI(&weapon);
     CHECK((ui&W3R_UI_MENU)!=0 && weapon==0);
     TouchOverlay_FingerUp(8,false);TouchOverlay_ClearAll();
 }
 
+static void GeometryFor(int w,int h)
+{
+    touch_config max=DefaultTouch();max.size=160;
+    CHECK(TouchConfig_Set(&max));
+    TouchOverlay_SetLayout(w,h,0,0,w,h);TouchOverlay_SetMenuMode(false);TouchOverlay_ClearAll();
+    float tx,ty,tw,th;TouchOverlay_TurnBounds(&tx,&ty,&tw,&th);
+    CHECK(tx>=0.0f && ty>=0.0f && tx+tw<=(float)w+0.01f && ty+th<=(float)h+0.01f);
+    static const int roles[]={W3R_TOUCH_MOVE,W3R_TOUCH_FIRE,W3R_TOUCH_USE,
+        W3R_TOUCH_WEAPON_PREV,W3R_TOUCH_WEAPON_NEXT,W3R_TOUCH_MENU};
+    float x[6],y[6],r[6];
+    for(unsigned i=0;i<6;++i) {
+        CHECK(TouchOverlay_ControlBounds(roles[i],&x[i],&y[i],&r[i]));
+        CHECK(x[i]-r[i]>= -0.01f && y[i]-r[i]>= -0.01f &&
+              x[i]+r[i]<=(float)w+0.01f && y[i]+r[i]<=(float)h+0.01f);
+        /* No circular control overlaps the swipe-to-turn surface. */
+        CHECK(!(x[i]+r[i]>tx && x[i]-r[i]<tx+tw && y[i]+r[i]>ty && y[i]-r[i]<ty+th));
+    }
+    for(unsigned i=0;i<6;++i) for(unsigned j=i+1;j<6;++j) {
+        float distance=sqrtf((x[i]-x[j])*(x[i]-x[j])+(y[i]-y[j])*(y[i]-y[j]));
+        CHECK(distance+0.01f>=r[i]+r[j]);
+    }
+}
+static void OverlayGeometry(void)
+{
+    GeometryFor(640,360);   /* narrow landscape */
+    GeometryFor(960,720);   /* Classic 4:3 */
+    GeometryFor(1920,1080); /* Enhanced 16:9 */
+    GeometryFor(2560,1080); /* ultrawide */
+    GeometryFor(1280,800);  /* tablet */
+    touch_config defaults=DefaultTouch();
+    CHECK(TouchConfig_Set(&defaults));
+    CHECK(VL_Startup());
+    TouchOverlay_SetLayout(960,720,0,0,960,720);TouchOverlay_SetMenuMode(false);
+    TouchOverlay_SetControllerCount(0);TouchOverlay_ClearAll();
+    CHECK(TouchOverlay_Visible());
+    uint32_t before=Hash(framebuffer,VL_PIXELS);
+    CHECK(VW_UpdateScreen());
+    int logical_w=0,logical_h=0,cached_w=0,cached_h=0,cached_mode=0;
+    SDL_RendererLogicalPresentation mode=SDL_LOGICAL_PRESENTATION_DISABLED;
+    int window_count=0;SDL_Window **windows=SDL_GetWindows(&window_count);
+    CHECK(windows && window_count==1);
+    SDL_Renderer *presenter=SDL_GetRenderer(windows[0]);SDL_free(windows);
+    CHECK(presenter && SDL_GetRenderLogicalPresentation(presenter,&logical_w,&logical_h,&mode));
+    VL_TestAppliedPresentation(&cached_w,&cached_h,&cached_mode);
+    CHECK(logical_w==cached_w && logical_h==cached_h && (int)mode==cached_mode);
+    CHECK(mode!=SDL_LOGICAL_PRESENTATION_DISABLED && logical_w>0 && logical_h>0);
+    CHECK(Hash(framebuffer,VL_PIXELS)==before);
+    /* An SDL surface/view reset can clear the renderer view behind the game's
+       presentation cache. The composition pass must restore the cached mode,
+       not silently preserve the reset state. */
+    CHECK(SDL_SetRenderLogicalPresentation(presenter,0,0,SDL_LOGICAL_PRESENTATION_DISABLED));
+    CHECK(VW_UpdateScreen());
+    logical_w=logical_h=cached_w=cached_h=cached_mode=0;
+    mode=SDL_LOGICAL_PRESENTATION_DISABLED;
+    CHECK(SDL_GetRenderLogicalPresentation(presenter,&logical_w,&logical_h,&mode));
+    VL_TestAppliedPresentation(&cached_w,&cached_h,&cached_mode);
+    CHECK(logical_w==cached_w && logical_h==cached_h && (int)mode==cached_mode);
+    CHECK(mode!=SDL_LOGICAL_PRESENTATION_DISABLED && logical_w>0 && logical_h>0);
+    /* Enhanced configuration must not lose logical presentation after the
+       overlay pass, even while the original menus are on screen. */
+    display_settings display;CHECK(VL_DisplayGet(&display));
+    display.high_resolution=true;display.render_width=1280;display.render_height=720;
+    display.aspect=2;display.integer=false;display.smooth=false;
+    CHECK(VL_DisplaySet(&display));
+    CHECK(VW_UpdateScreen());
+    logical_w=logical_h=cached_w=cached_h=cached_mode=0;
+    mode=SDL_LOGICAL_PRESENTATION_DISABLED;
+    CHECK(SDL_GetRenderLogicalPresentation(presenter,&logical_w,&logical_h,&mode));
+    VL_TestAppliedPresentation(&cached_w,&cached_h,&cached_mode);
+    CHECK(logical_w==cached_w && logical_h==cached_h && (int)mode==cached_mode);
+    CHECK(mode!=SDL_LOGICAL_PRESENTATION_DISABLED && logical_w>0 && logical_h>0);
+    CHECK(Hash(framebuffer,VL_PIXELS)==before);
+    VL_Shutdown();
+    CHECK(TouchConfig_Set(&defaults));
+}
+static void TouchArena(void)
+{
+    InitObjects();doornum=0;ResetPushwalls();
+    for(int x=0;x<64;++x) for(int y=0;y<64;++y) {
+        tilemap[x][y]=(uint8_t)((!x || !y || x==63 || y==63)?1:0);
+        areaMap[x][y]=0;
+    }
+    player.x=player.y=10*TILEGLOBAL+TILEGLOBAL/2;player.tilex=player.tiley=10;player.angle=0;
+    player.areanumber=0;player.flags=0;ResetMovement();IN_ClearKeysDown();
+}
+static void TouchGameplay(const char *data,const char *slots)
+{
+    MM_Startup();CHECK(CA_Startup(data));CHECK(VL_SetPalette(gamepal,768));CHECK(Save_SetDirectory(slots));
+    touch_config defaults=DefaultTouch();
+    CHECK(TouchConfig_Set(&defaults));
+    TouchOverlay_SetLayout(960,720,0,0,960,720);TouchOverlay_SetMenuMode(false);
+    TouchOverlay_SetControllerCount(0);TouchOverlay_ClearAll();
+    uint64_t ticks=0;
+    CT_Reset(CT_CLASSIC);CHECK(GameStart(ticks));TouchArena();
+    TouchOverlay_FingerDown(1,0.60f,0.40f);
+    /* Ten sub-count pumps accumulate into one gameplay turn. Do not drain
+       CT_MouseTurn here: GameStep is the sole consumer. */
+    for(unsigned i=0;i<10;++i) {
+        TouchOverlay_FingerMove(1,0.60f+0.01f*(float)(i+1),0.40f);TouchOverlay_Pump();
+    }
+    TouchOverlay_FingerUp(1,false);
+    CHECK(GameStep(++ticks));CHECK(player.angle>340 && player.angle<360);
+
+    CT_Reset(CT_MODERN);CHECK(GameStart(ticks));TouchArena();
+    TouchOverlay_FingerDown(2,0.60f,0.40f);
+    for(unsigned i=0;i<10;++i) {
+        TouchOverlay_FingerMove(2,0.60f+0.01f*(float)(i+1),0.40f);TouchOverlay_Pump();
+    }
+    TouchOverlay_FingerUp(2,false);
+    CHECK(GameStep(++ticks));CHECK(player.angle>340 && player.angle<360);
+
+    /* Separate fingers move, fire and turn in the same simulation tic. */
+    CT_Reset(CT_CLASSIC);CHECK(GameStart(ticks));TouchArena();
+    int32_t start_x=player.x;
+    TouchOverlay_FingerDown(3,0.15f,0.64f);
+    TouchOverlay_FingerMove(3,0.15f,0.50f);
+    TouchOverlay_FingerDown(4,0.89f,0.85f);
+    TouchOverlay_FingerDown(5,0.60f,0.40f);
+    TouchOverlay_FingerMove(5,0.70f,0.40f);
+    TouchOverlay_Pump();
+    CHECK(MovingForward() && CT_Down(CT_FIRE));
+    CHECK(GameStep(++ticks));CHECK(player.x!=start_x && player.angle>340 && player.angle<360);
+    TouchOverlay_ClearAll();GameStop();CA_Shutdown();MM_Shutdown();CHECK(!MM_TotalBytes());
+}
+static void UseArena(unsigned lock)
+{
+    TouchArena();
+    playstate=ex_playing;
+    gamestate.died=false;gamestate.victoryflag=false;gamestate.attackframe=0;
+    gamestate.keys=0;gamestate.secretcount=0;
+    tilemap[11][10]=128U;
+    memset(&doorobjlist[0],0,sizeof(doorobjlist[0]));
+    doorobjlist[0].x=11;doorobjlist[0].y=10;
+    doorobjlist[0].lock=lock;doorobjlist[0].action=dr_closed;
+    doornum=1;
+    staticblock[11][10]=false;
+}
+static void TouchUse(const char *data,const char *slots)
+{
+    uint64_t ticks=0;
+    touch_config defaults=DefaultTouch();
+    MM_Startup();CHECK(CA_Startup(data));CHECK(VL_SetPalette(gamepal,768));CHECK(Save_SetDirectory(slots));
+    CHECK(TouchConfig_Set(&defaults));
+    TouchOverlay_SetLayout(960,720,0,0,960,720);TouchOverlay_SetMenuMode(false);
+    TouchOverlay_SetControllerCount(0);TouchOverlay_ClearAll();
+    CT_Reset(CT_CLASSIC);CHECK(GameStart(ticks));
+
+    /* The whole door path is the production one: overlay ownership, a virtual
+       rising edge, CT_Pressed(CT_USE), then the original Cmd_Use(). */
+    UseArena(0);
+    CHECK(TapControl(1,W3R_TOUCH_USE));
+    TouchOverlay_Pump();CHECK(GameStep(++ticks));
+    CHECK(doorobjlist[0].action==dr_opening);
+    TouchOverlay_FingerUp(1,false);TouchOverlay_ClearAll();CT_Clear();
+
+    doorobjlist[0].action=dr_open;doorobjlist[0].position=65535;
+    CHECK(TapControl(2,W3R_TOUCH_USE));
+    TouchOverlay_Pump();CHECK(GameStep(++ticks));
+    CHECK(doorobjlist[0].action==dr_closing);
+    TouchOverlay_FingerUp(2,false);TouchOverlay_ClearAll();CT_Clear();
+
+    /* A locked door obeys the original key inventory, with no touch-side rule. */
+    UseArena(1);
+    CHECK(TapControl(3,W3R_TOUCH_USE));
+    TouchOverlay_Pump();CHECK(GameStep(++ticks));
+    CHECK(doorobjlist[0].action==dr_closed);
+    TouchOverlay_FingerUp(3,false);TouchOverlay_ClearAll();CT_Clear();
+    gamestate.keys=1;
+    CHECK(TapControl(4,W3R_TOUCH_USE));
+    TouchOverlay_Pump();CHECK(GameStep(++ticks));
+    CHECK(doorobjlist[0].action==dr_opening);
+    TouchOverlay_FingerUp(4,false);TouchOverlay_ClearAll();CT_Clear();
+
+    /* Pushwalls use the same contextual action and original simulation state. */
+    UseArena(0);
+    tilemap[11][10]=2;pushable[11][10]=true;
+    CHECK(TapControl(5,W3R_TOUCH_USE));
+    TouchOverlay_Pump();CHECK(GameStep(++ticks));
+    CHECK(pwallstate==1 && tilemap[12][10]==2 && tilemap[11][10]==(2U|0xc0U) &&
+          gamestate.secretcount==1 && !pushable[11][10]);
+    TouchOverlay_ClearAll();CT_Clear();
+
+    /* Moving, firing and swiping in the same tic must not suppress Use. */
+    UseArena(0);
+    int32_t start_x=player.x;
+    CHECK(TapControl(6,W3R_TOUCH_MOVE));
+    TouchOverlay_FingerMove(6,0.15f,0.50f);
+    CHECK(TapControl(7,W3R_TOUCH_FIRE));
+    CHECK(TapControl(8,W3R_TOUCH_USE));
+    float tx,ty,tw,th;TouchOverlay_TurnBounds(&tx,&ty,&tw,&th);
+    float sx=tx+tw*0.5f,sy=ty+th*0.5f;
+    TouchOverlay_FingerDown(9,sx/960.0f,sy/720.0f);
+    TouchOverlay_FingerMove(9,(sx+96.0f)/960.0f,sy/720.0f);
+    TouchOverlay_Pump();
+    CHECK(MovingForward() && CT_Down(CT_FIRE));
+    CHECK(GameStep(++ticks));
+    CHECK(doorobjlist[0].action==dr_opening && player.x!=start_x && player.angle!=0);
+    TouchOverlay_ClearAll();CT_Clear();
+
+    /* A held button makes exactly one edge. Later pumps and tics must not
+       toggle the door again until the finger is released and pressed anew. */
+    UseArena(0);
+    doorobjlist[0].action=dr_open;doorobjlist[0].position=65535;
+    CHECK(TapControl(10,W3R_TOUCH_USE));
+    TouchOverlay_Pump();TouchOverlay_Pump();TouchOverlay_Pump();
+    CHECK(GameStep(++ticks));CHECK(doorobjlist[0].action==dr_closing);
+    TouchOverlay_Pump();CHECK(GameStep(++ticks));CHECK(doorobjlist[0].action==dr_closing);
+    TouchOverlay_FingerUp(10,false);TouchOverlay_ClearAll();CT_Clear();
+
+    /* A quick press and release between presentation pumps is latched; a
+       cancelled touch is discarded. */
+    UseArena(0);
+    CHECK(TapControl(11,W3R_TOUCH_USE));
+    TouchOverlay_FingerUp(11,false);
+    TouchOverlay_Pump();CHECK(GameStep(++ticks));
+    CHECK(doorobjlist[0].action==dr_opening);
+    TouchOverlay_ClearAll();CT_Clear();
+    UseArena(0);
+    CHECK(TapControl(12,W3R_TOUCH_USE));
+    TouchOverlay_FingerUp(12,true);
+    TouchOverlay_Pump();CHECK(GameStep(++ticks));
+    CHECK(doorobjlist[0].action==dr_closed);
+    TouchOverlay_ClearAll();CT_Clear();
+
+    /* In menus the same control is Back, never a gameplay Use edge. */
+    UseArena(0);TouchOverlay_SetMenuMode(true);
+    CHECK(TapControl(13,W3R_TOUCH_USE));
+    TouchOverlay_Pump();
+    unsigned ui=TouchOverlay_ConsumeUI(NULL);
+    ct_virtual_move move;CT_VirtualMove(&move);
+    CHECK((ui&W3R_UI_BACK)!=0 && !CT_Pressed(CT_USE) && !CT_Down(CT_FIRE));
+    CHECK(move.forward==0.0f && move.strafe==0.0f && doorobjlist[0].action==dr_closed);
+    TouchOverlay_SetMenuMode(false);TouchOverlay_ClearAll();CT_Clear();
+
+    /* Layout editing pauses every gamepad and touch action, including edges
+       already generated by a device before the pump. */
+    UseArena(0);TouchOverlay_ConnectEditor();TouchEditor_Enter();
+    CHECK(TouchEditor_Available() && TouchEditor_Active());
+    TouchEditor_Select(TOUCH_LAYOUT_USE);
+    float ex,ey,er;CHECK(TouchOverlay_ControlBounds(W3R_TOUCH_USE,&ex,&ey,&er));
+    TouchOverlay_FingerDown(14,ex/960.0f,ey/720.0f);
+    CHECK(!TouchOverlay_FingerHeld(14)); /* editing captures no gameplay source */
+    ct_virtual_state pad;memset(&pad,0,sizeof(pad));
+    pad.deadzone=0.3f;pad.move_y=1.0f;pad.buttons=CT_VFIRE|CT_VUSE;
+    CT_VirtualSet(1,&pad);
+    VirtualInput_Pump();
+    CT_VirtualMove(&move);
+    CHECK(!CT_Pressed(CT_USE) && !CT_Pressed(CT_FIRE) && !CT_Down(CT_FIRE));
+    CHECK(move.forward==0.0f && move.strafe==0.0f && TouchOverlay_ConsumeUI(NULL)==0);
+    CHECK(doorobjlist[0].action==dr_closed);
+    TouchEditor_Cancel();CHECK(!TouchEditor_Active());
+    TouchOverlay_ClearAll();CT_Clear();
+
+    /* Elevators are the final contextual case: entering intermission ends the
+       gameplay pass cleanly. */
+    UseArena(0);tilemap[11][10]=21;
+    CHECK(TapControl(15,W3R_TOUCH_USE));
+    TouchOverlay_Pump();CHECK(GameStep(++ticks));
+    CHECK(tilemap[11][10]==22 && playstate!=ex_playing);
+
+    TouchOverlay_ClearAll();GameStop();CA_Shutdown();MM_Shutdown();CHECK(!MM_TotalBytes());
+    CHECK(TouchConfig_Set(&defaults));
+}
+static void MenuPulse(unsigned scan)
+{
+    IN_MenuKeyEvent(scan,true);IN_MenuKeyEvent(scan,false);
+    CHECK(HandleControlsMenu()>=0);IN_ClearKeysDown();
+}
+static void TouchMenu(const char *data)
+{
+    MM_Startup();CHECK(CA_Startup(data));CHECK(VL_SetPalette(gamepal,768));CHECK(VL_Startup());
+    touch_config defaults=DefaultTouch();
+    CHECK(TouchConfig_Set(&defaults));
+    IN_ClearKeysDown();ResetMenuCursor(0);CHECK(BeginControlsMenu());
+    MenuPulse(sc_DownArrow); /* Customize controls */
+    MenuPulse(sc_Enter);     /* options page */
+    for(unsigned i=0;i<6;++i) MenuPulse(sc_DownArrow); /* Touch controls row */
+    MenuPulse(sc_Enter);     /* Android touch page */
+    CHECK(DrawControlsMenu());
+    MenuPulse(sc_RightArrow);                  /* Overlay = Always */
+    MenuPulse(sc_DownArrow);MenuPulse(sc_RightArrow); /* Opacity 30 */
+    MenuPulse(sc_DownArrow);MenuPulse(sc_RightArrow); /* Size 105 */
+    MenuPulse(sc_DownArrow);MenuPulse(sc_RightArrow); /* Turn speed 11 */
+    MenuPulse(sc_DownArrow);MenuPulse(sc_RightArrow); /* Dead zone 35 */
+    MenuPulse(sc_DownArrow);MenuPulse(sc_Enter);      /* Invert on */
+    touch_config touch;TouchConfig_Get(&touch);
+    CHECK(touch.visibility==TOUCH_VISIBILITY_ALWAYS && touch.opacity==30 && touch.size==105 &&
+          touch.deadzone==35 && touch.sensitivity==11 && touch.invert);
+    MenuPulse(sc_Escape);MenuPulse(sc_Escape);
+    CHECK(TouchConfig_Set(&defaults));
+    VL_Shutdown();CA_Shutdown();MM_Shutdown();CHECK(!MM_TotalBytes());
+}
+static void LayoutEditor(const char *data)
+{
+    touch_config baseline;TouchConfig_Defaults(&baseline);
+    touch_config current;
+    MM_Startup();CHECK(CA_Startup(data));CHECK(VL_SetPalette(gamepal,768));CHECK(VL_Startup());
+    CHECK(TouchConfig_Set(&baseline));
+    TouchOverlay_SetLayout(960,720,0,0,960,720);
+    TouchOverlay_SetMenuMode(true);TouchOverlay_SetControllerCount(0);TouchOverlay_ClearAll();
+    IN_ClearKeysDown();ResetMenuCursor(0);CHECK(BeginControlsMenu());
+    MenuPulse(sc_DownArrow);MenuPulse(sc_Enter); /* Customize controls -> options */
+    for(unsigned i=0;i<6;++i) MenuPulse(sc_DownArrow); /* Touch overlay row */
+    MenuPulse(sc_Enter);                         /* Android touch settings */
+    CHECK(DrawControlsMenu());
+    for(unsigned i=0;i<7;++i) MenuPulse(sc_DownArrow); /* Edit Touch Layout */
+    MenuPulse(sc_Enter);
+    CHECK(TouchEditor_Available() && TouchEditor_Active());
+    CHECK(DrawControlsMenu());
+
+    /* Selection, drag, size, opacity preview, handedness and nudge all pass
+       through the original menu and the shared overlay geometry. */
+    for(unsigned i=0;i<TOUCH_LAYOUT_USE;++i) MenuPulse(sc_RightArrow);
+    CHECK(TouchEditor_Selection()==TOUCH_LAYOUT_USE);
+    DragControl(1,W3R_TOUCH_USE,0.64f,0.80f);
+    TouchConfig_Get(&current);
+    CHECK(current.control[TOUCH_LAYOUT_USE].x>=638 && current.control[TOUCH_LAYOUT_USE].x<=642);
+    CHECK(current.control[TOUCH_LAYOUT_USE].y>=798 && current.control[TOUCH_LAYOUT_USE].y<=802);
+
+    MenuPulse(sc_DownArrow);MenuPulse(sc_RightArrow); /* Size */
+    TouchConfig_Get(&current);
+    CHECK(current.control[TOUCH_LAYOUT_USE].scale==110);
+    MenuPulse(sc_DownArrow);MenuPulse(sc_RightArrow); /* Opacity preview */
+    TouchConfig_Get(&current);
+    CHECK(current.opacity==baseline.opacity+5);
+    MenuPulse(sc_DownArrow);MenuPulse(sc_RightArrow); /* Handedness */
+    TouchConfig_Get(&current);
+    CHECK(current.control[TOUCH_LAYOUT_MOVE].x==850 && current.control[TOUCH_LAYOUT_USE].x==360 &&
+          current.control[TOUCH_LAYOUT_MENU].x==60);
+    MenuPulse(sc_DownArrow); /* Move left */
+    unsigned before_x=current.control[TOUCH_LAYOUT_USE].x;
+    MenuPulse(sc_Enter);
+    TouchConfig_Get(&current);
+    CHECK(current.control[TOUCH_LAYOUT_USE].x==before_x-20U);
+
+    /* Reset restores the canonical layout while leaving tuning alone. */
+    TouchEditor_Reset();
+    TouchConfig_Get(&current);
+    CHECK(SameLayout(&current,&baseline) && current.opacity==baseline.opacity+5);
+    TouchEditor_Select(TOUCH_LAYOUT_USE); /* Reset returns selection to Move. */
+    TouchEditor_Size(1);
+    TouchEditor_Nudge(1,0);
+    TouchConfig_Get(&current);
+    CHECK(current.control[TOUCH_LAYOUT_USE].scale==110 &&
+          current.control[TOUCH_LAYOUT_USE].x==baseline.control[TOUCH_LAYOUT_USE].x+20U);
+
+    /* Save applies the snapshot by ending edit mode; the settings page keeps
+       the live configuration. */
+    for(unsigned i=4;i<8;++i) MenuPulse(sc_DownArrow);
+    MenuPulse(sc_Enter);
+    CHECK(!TouchEditor_Active());
+    TouchConfig_Get(&current);
+    CHECK(current.control[TOUCH_LAYOUT_USE].scale==110 &&
+          current.control[TOUCH_LAYOUT_USE].x==baseline.control[TOUCH_LAYOUT_USE].x+20U &&
+          current.opacity==baseline.opacity+5);
+    CHECK(DrawControlsMenu());
+
+    /* Cancel restores the edit entry snapshot, including size changes. */
+    MenuPulse(sc_Enter);CHECK(TouchEditor_Active());
+    TouchEditor_Select(TOUCH_LAYOUT_USE);
+    TouchEditor_Size(1);
+    TouchConfig_Get(&current);CHECK(current.control[TOUCH_LAYOUT_USE].scale==120);
+    MenuPulse(sc_UpArrow); /* row 0 wraps to Cancel */
+    MenuPulse(sc_Enter);
+    CHECK(!TouchEditor_Active());
+    TouchConfig_Get(&current);
+    CHECK(current.control[TOUCH_LAYOUT_USE].scale==110);
+
+    /* The regular touch page Reset only clears layout, not tuning. */
+    MenuPulse(sc_DownArrow);MenuPulse(sc_Enter);
+    TouchConfig_Get(&current);
+    CHECK(SameLayout(&current,&baseline) && current.opacity==baseline.opacity+5);
+
+    /* A lifecycle clear abandons an in-progress edit and restores its snapshot. */
+    MenuPulse(sc_UpArrow); /* back to Edit Touch Layout */
+    MenuPulse(sc_Enter);CHECK(TouchEditor_Active());
+    TouchEditor_Select(TOUCH_LAYOUT_USE);
+    TouchEditor_Size(1);
+    VirtualInput_Clear();
+    CHECK(!TouchEditor_Active());
+    TouchConfig_Get(&current);
+    CHECK(SameLayout(&current,&baseline) && current.opacity==baseline.opacity+5);
+    CHECK(HandleControlsMenu()>=0);
+    CHECK(DrawControlsMenu());
+
+    TouchOverlay_SetMenuMode(false);
+    CHECK(TouchConfig_Set(&baseline));
+    VL_Shutdown();CA_Shutdown();MM_Shutdown();CHECK(!MM_TotalBytes());
+}
 static void Controller(void)
 {
     float x=99.0f,y=99.0f;
@@ -375,6 +868,17 @@ static void UIContext(void)
     CHECK(CT_Pressed(CT_MENU) && !IN_ConsumePress(sc_N));
     IN_ClearKeysDown();CT_EndTic();
 
+    /* Menus and quick dialogs consume original keys; weapon cycling remains
+       gameplay-only even when a touch edge reaches the shared dispatcher. */
+    VirtualInput_DispatchUI(UI_CONTROLS,W3R_UI_WEAPON_NEXT,0);
+    CHECK(CT_ConsumeWeaponCycle()==0);
+    VirtualInput_DispatchUI(UI_QUICK,W3R_UI_CONFIRM,0);
+    CHECK(IN_ConsumePress(sc_Y) && !IN_ConsumePress(sc_Enter));
+    IN_ClearKeysDown();
+    VirtualInput_DispatchUI(UI_DEMO,W3R_UI_CONFIRM,0);
+    CHECK(IN_ConsumePress(sc_Enter));
+    IN_ClearKeysDown();
+
     /* Main-menu taps keep the original row geometry and confirm on release. */
     MainItems.curpos=viewscores;
     VirtualInput_DispatchTap(UI_MENU,100,35+5*12);
@@ -425,7 +929,7 @@ static void Lifecycle(void)
     CHECK(VL_GetTicksNS()==frozen_ns && VL_GetTicks70()==frozen70);
     ct_virtual_state state;memset(&state,0,sizeof(state));
     state.deadzone=0.3f;state.move_y=1.0f;CT_VirtualSet(0,&state);
-    CHECK(CT_Down(CT_FORWARD));VirtualInput_Clear();CHECK(!CT_Down(CT_FORWARD));
+    CHECK(MovingForward());VirtualInput_Clear();CHECK(!MovingForward());
     memset(&event,0,sizeof(event));event.type=SDL_EVENT_DID_ENTER_FOREGROUND;
     CHECK(SDL_PushEvent(&event));SDL_PumpEvents();
     while(SDL_PollEvent(&event)) { }
@@ -539,6 +1043,11 @@ int main(int argc,char **argv)
     const char *mode=argv[1];
     if(!strcmp(mode,"virtual")) Virtual();
     else if(!strcmp(mode,"overlay")) Overlay();
+    else if(!strcmp(mode,"overlay_geometry")) OverlayGeometry();
+    else if(!strcmp(mode,"touch_gameplay")) { CHECK(argc==4);TouchGameplay(argv[2],argv[3]); }
+    else if(!strcmp(mode,"touch_menu")) { CHECK(argc==3);TouchMenu(argv[2]); }
+    else if(!strcmp(mode,"touch_use")) { CHECK(argc==4);TouchUse(argv[2],argv[3]); }
+    else if(!strcmp(mode,"layout_editor")) { CHECK(argc==3);LayoutEditor(argv[2]); }
     else if(!strcmp(mode,"controller")) Controller();
     else if(!strcmp(mode,"touch_tracker")) TouchTracker();
     else if(!strcmp(mode,"ui_context")) UIContext();

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include "WL_CONTROLS.h"
 #include <float.h>
+#include <math.h>
 #include <string.h>
 static ct_preset preset;
 static ct_profile profiles[2];
@@ -18,7 +19,15 @@ static double motion;
 static ct_virtual_state virtual_state[2];
 static bool virtual_pressed[CT_ACTIONS];
 static int virtual_weapon_cycle;
-static touch_config touch_settings={TOUCH_VISIBILITY_AUTOMATIC,65,100,30,10,false};
+/* Safe-area thousandths: the same layout survived rotation, display modes and
+   APK updates. A zero control scale is the legacy/default sentinel. */
+static const touch_control_layout default_layout[TOUCH_LAYOUT_COUNT]={
+    {150,640,100},{890,850,100},{680,880,100},{400,910,100},{510,910,100},{940,80,100}
+};
+static touch_config touch_settings={
+    TOUCH_VISIBILITY_AUTOMATIC,25,100,30,10,false,100,
+    {{150,640,100},{890,850,100},{680,880,100},{400,910,100},{510,910,100},{940,80,100}}
+};
 static const char *const visibility_names[]={"Automatic","Always visible","Always hidden"};
 const char *TouchConfig_VisibilityName(unsigned visibility)
 { return visibility<3?visibility_names[visibility]:visibility_names[0]; }
@@ -27,6 +36,14 @@ unsigned TouchConfig_CycleVisibility(unsigned visibility,int direction)
     if(visibility>2) visibility=0;
     if(direction<0) return visibility?visibility-1U:2U;
     return (visibility+1U)%3U;
+}
+void TouchConfig_Defaults(touch_config *out)
+{
+    if(!out) return;
+    memset(out,0,sizeof(*out));
+    out->visibility=TOUCH_VISIBILITY_AUTOMATIC;out->opacity=25;out->size=100;
+    out->deadzone=30;out->sensitivity=10;out->scale=100;
+    memcpy(out->control,default_layout,sizeof(default_layout));
 }
 void TouchConfig_Get(touch_config *out) { if(out) *out=touch_settings; }
 bool TouchConfig_Set(const touch_config *in)
@@ -40,19 +57,49 @@ bool TouchConfig_Set(const touch_config *in)
     if(touch_settings.deadzone>85) touch_settings.deadzone=85;
     if(touch_settings.sensitivity<1) touch_settings.sensitivity=1;
     if(touch_settings.sensitivity>40) touch_settings.sensitivity=40;
+    if(touch_settings.scale<50 || touch_settings.scale>160) touch_settings.scale=100;
+    for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) {
+        touch_control_layout *c=&touch_settings.control[i];
+        if(!c->scale) { *c=default_layout[i];continue; }
+        if(c->scale<50 || c->scale>160) c->scale=100;
+        if(c->x>1000U) c->x=1000U;
+        if(c->y>1000U) c->y=1000U;
+    }
     return true;
 }
-static bool VirtualAxis(float value,float deadzone,bool positive)
+void TouchConfig_ResetLayout(touch_config *config)
 {
-    /* A cleared source has no deadzone and must never activate an action;
-       active touch/pad sources always supply a positive threshold. The sign
-       must be tested here: negating the axis would not invert this compare. */
-    if(!(deadzone>0.0f)) return false;
-    return positive ? value>=deadzone : value<= -deadzone;
+    if(!config) return;
+    config->scale=100;
+    memcpy(config->control,default_layout,sizeof(default_layout));
 }
+static touch_editor_ops editor_ops;
+void TouchEditor_Connect(const touch_editor_ops *ops)
+{
+    if(ops) editor_ops=*ops;
+    else memset(&editor_ops,0,sizeof(editor_ops));
+}
+bool TouchEditor_Available(void) { return editor_ops.set_editing!=NULL; }
+void TouchEditor_Enter(void) { if(editor_ops.set_editing) editor_ops.set_editing(true); }
+bool TouchEditor_Active(void) { return editor_ops.editing && editor_ops.editing(); }
+int TouchEditor_Selection(void) { return editor_ops.selection?editor_ops.selection():0; }
+void TouchEditor_Select(int index) { if(editor_ops.select) editor_ops.select(index); }
+void TouchEditor_Size(int direction) { if(editor_ops.size) editor_ops.size(direction); }
+void TouchEditor_Nudge(int dx,int dy) { if(editor_ops.nudge) editor_ops.nudge(dx,dy); }
+void TouchEditor_Mirror(void) { if(editor_ops.mirror) editor_ops.mirror(); }
+void TouchEditor_Reset(void) { if(editor_ops.reset) editor_ops.reset(); }
+void TouchEditor_Save(void) { if(editor_ops.apply) editor_ops.apply(); }
+void TouchEditor_Cancel(void) { if(editor_ops.cancel) editor_ops.cancel(); }
 void CT_VirtualSet(unsigned source,const ct_virtual_state *state)
 {
     if(source>=2 || !state) return;
+    /* A held virtual button is only a level. The original engine fires Use
+       from CT_Pressed(CT_USE), so the make edge must be generated here for
+       every virtual device. Repeating Set() while held never makes a second
+       edge; CT_EndTic() clears the pulse without clearing the held level. */
+    unsigned rising=state->buttons & ~(virtual_state[source].buttons) & (CT_VFIRE|CT_VUSE);
+    if(rising&CT_VFIRE) CT_VirtualAction(CT_FIRE);
+    if(rising&CT_VUSE) CT_VirtualAction(CT_USE);
     /* `turn` is a relative accumulator, not a held axis. Adding it to any
        undrained delta prevents a faster presentation pump from discarding
        input before the next 70 Hz gameplay consumer reads it. */
@@ -66,6 +113,44 @@ void CT_VirtualSet(unsigned source,const ct_virtual_state *state)
 }
 void CT_VirtualClear(unsigned source)
 { if(source<2) memset(&virtual_state[source],0,sizeof(virtual_state[source])); }
+void CT_VirtualClearEdges(void)
+{
+    memset(virtual_pressed,0,sizeof(virtual_pressed));
+    virtual_weapon_cycle=0;
+}
+static bool AnalogVector(const ct_virtual_state *state,float *x,float *y)
+{
+    if(!(state->deadzone>0.0f && state->deadzone<0.95f)) return false;
+    float ax=state->move_x,ay=state->move_y;
+    if(ax>1.0f) ax=1.0f; else if(ax< -1.0f) ax= -1.0f;
+    if(ay>1.0f) ay=1.0f; else if(ay< -1.0f) ay= -1.0f;
+    float length=sqrtf(ax*ax+ay*ay);
+    if(length<=state->deadzone) return false;
+    /* Rescale the live range so crossing the dead zone starts at zero and a
+       full-deflection stick still reaches the original maximum speed. This
+       also bounds diagonal magnitude to one. */
+    float scale=(length-state->deadzone)/((1.0f-state->deadzone)*length);
+    float sx=ax*scale,sy=ay*scale;
+    /* The rescale can exceed one on a diagonal; clamp again so no source or
+       combination can move faster than the original full-speed translation. */
+    float live=sqrtf(sx*sx+sy*sy);
+    if(live>1.0f) { sx/=live;sy/=live; }
+    *x=sx;*y=sy;return true;
+}
+void CT_VirtualMove(ct_virtual_move *out)
+{
+    if(!out) return;
+    out->forward=out->strafe=0.0f;out->run=false;
+    float best=0.0f;
+    for(unsigned i=0;i<2;++i) {
+        float x=0.0f,y=0.0f;
+        if(AnalogVector(&virtual_state[i],&x,&y)) {
+            float length=x*x+y*y;
+            if(length>best) { best=length;out->strafe=x;out->forward=y; }
+        }
+        if(virtual_state[i].buttons&CT_VRUN) out->run=true;
+    }
+}
 void CT_VirtualAction(ct_action action)
 { if((unsigned)action<CT_ACTIONS) virtual_pressed[action]=true; }
 void CT_VirtualWeaponCycle(int direction)
@@ -198,16 +283,16 @@ bool CT_Down(ct_action action)
     for(unsigned slot=0;slot<2;++slot) { unsigned key=bindings[action][slot];if(key && (keys[key] || pressed[key])) return true; }
     unsigned button=action==CT_FIRE?1U:action==CT_USE?3U:0U;
     if(mouse && button && (buttons[button] || clicks[button])) return true;
-    for(unsigned i=0;i<2;++i) {
-        const ct_virtual_state *v=&virtual_state[i];
-        if(action==CT_FIRE && (v->buttons&CT_VFIRE)) return true;
-        if(action==CT_USE && (v->buttons&CT_VUSE)) return true;
-        if(action==CT_RUN && (v->buttons&CT_VRUN)) return true;
-        if(action==CT_FORWARD && VirtualAxis(v->move_y,v->deadzone,true)) return true;
-        if(action==CT_BACK && VirtualAxis(v->move_y,v->deadzone,false)) return true;
-        if(action==CT_STRAFE_RIGHT && VirtualAxis(v->move_x,v->deadzone,true)) return true;
-        if(action==CT_STRAFE_LEFT && VirtualAxis(v->move_x,v->deadzone,false)) return true;
-    }
+    if((action==CT_FIRE || action==CT_USE) && virtual_pressed[action]) return true;
+    unsigned flag=0;
+    if(action==CT_FIRE) flag=CT_VFIRE;
+    else if(action==CT_USE) flag=CT_VUSE;
+    else if(action==CT_RUN) flag=CT_VRUN;
+    else if(action==CT_FORWARD) flag=CT_VFORWARD;
+    else if(action==CT_BACK) flag=CT_VBACK;
+    else if(action==CT_STRAFE_RIGHT) flag=CT_VSTRAFE_RIGHT;
+    else if(action==CT_STRAFE_LEFT) flag=CT_VSTRAFE_LEFT;
+    for(unsigned i=0;i<2;++i) if(flag && (virtual_state[i].buttons&flag)) return true;
     return false;
 }
 bool CT_Pressed(ct_action action)

@@ -86,13 +86,30 @@ proposal because it adds no new game rules. See
 [`docs/ANDROID.md`](ANDROID.md) for the full scope, commands, evidence and
 honest gate states.
 
-The implementation revisions A0–A12 are complete on `feature/android-port`
-through `b7235c9`. Android-specific automated gates and both builds pass; the
-full desktop suite retains the same two pre-existing A0 baseline failures and
-adds no regressions. Every gate that needs a physical device, Bluetooth
-controller, release signing or storefront packaging is explicitly `NOT RUN`.
-Do not upgrade the Android port to a closed milestone on the strength of
-headless and build evidence alone.
+The earlier Android platform revisions are committed on `feature/android-port`;
+the independent virtual-controller revision is currently **uncommitted** at
+`cedf053 update` with source, test and documentation changes. It replaces the
+failed touch overlay with an SDL-only composition pass and shared
+drawing/hit-test geometry without changing gameplay rules, menus, HUD,
+rendering options or the 70 Hz simulation.
+
+Current evidence: 19 focused Android contracts and 19 sanitizer contracts pass;
+engine 41 (1 skipped), config 31 (1 skipped), controls 3 (1 skipped), menu
+selection 1, display 5 (2 skipped) and transition audit 4 suites pass. The full
+regression is 260 OK, 21 skipped, exit 0. Doctor, desktop build, Android debug
+build, transition inventory regeneration and APK verification all pass. A
+rebuilt debug APK was installed on authorised Xiaomi device `136026527d84`
+(`1340x800`) and produced valid `final-menu-with-controls.png`,
+`final-gameplay-classic-4-3.png` and `final-gameplay-enhanced-16-9.png` evidence
+with a temporary 25% opacity config. No app config existed after reinstall;
+the pushed evidence configs were removed afterwards, preserving app-private
+`wl6/`.
+
+Owner visual review, physical multi-finger usability, controller-connected
+gameplay/no-overlay evidence, device lifecycle checks, release signing and
+storefront work remain `PARTIAL` or `NOT RUN`. No commit, push, merge or remote
+mutation was performed for this revision. Do not upgrade the Android port to a
+closed milestone on headless, build or screenshot evidence alone.
 
 ## Workstream dependencies
 

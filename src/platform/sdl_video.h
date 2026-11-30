@@ -19,6 +19,8 @@ uint64_t VL_TestSurfaceCreations(void);
 struct SDL_Texture *VL_TestSceneTexture(void);
 void VL_TestDisplayFailure(unsigned operation); /* 1 fullscreen, 2 scaling, 3 size, 4 denied request, 5 allocation, 6 texture, 7 VSync, 8 filter */
 void VL_TestExpireDisplayRequest(void);
+/* Game presentation cache after the independent overlay composition pass. */
+void VL_TestAppliedPresentation(int *width,int *height,int *mode);
 #endif
 uint64_t VL_GetTicks70(void);
 /* Android lifecycle: true between background and foreground events. */

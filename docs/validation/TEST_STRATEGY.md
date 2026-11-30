@@ -23,7 +23,7 @@ Follow the evidence discipline of Ironclaw3D: independently runnable CPU tests, 
 | Sanitizers | ASan, UBSan, supported leak checking | full and focused test subsets |
 | Performance | CPU ticks, frame time p50/p95, peak allocations/resources | representative large/small scenes |
 | Release | original-content-only launch, platform smoke, licence manifest | staged release with legacy content absent |
-| Android platform | virtual input sources, full-width touch ids and suppression, overlay aggregation/visibility, gamepad deadzone and transient state, contextual pulses, gameplay-owned weapon cycling, pause-aware clock, audio pause/resume, renderer reset, SAF/WL6 validation and recovery, framebuffer equivalence, `[touch]` config | `python3 -m unittest discover -s tests -p test_android.py -v` |
+| Android platform | virtual input sources, full-width touch ids and suppression, stable overlay roles and shared geometry/hit-testing, safe-area containment and control separation, independent full-output composition with logical-presentation reset recovery, contextual UI/gameplay dispatch, gamepad deadzone and transient state, gameplay-owned weapon cycling, pause-aware clock, audio pause/resume, renderer reset, SAF/WL6 validation and recovery, framebuffer equivalence, `[touch]` config | `python3 -m unittest discover -s tests -p test_android.py -v`; authorised-device screenshots and manual usability gates |
 
 ## Proposed command interface (R0.6 to implement)
 
@@ -69,10 +69,21 @@ No numerical performance budget is asserted without first collecting R0 baseline
 ### Android evidence boundary
 
 The Android layer above is implemented in `tests/android_tests.c` and
-`tests/test_android.py`. It proves shared native contracts and packaging only:
-device launch, real touch multi-finger behaviour, controller hotplug, doze/
-background transitions, human usability and release signing remain manual
-gates and are reported as `NOT RUN` until executed. The focused suite also has
-a representative `SANITIZE=1` run; that is not a substitute for device testing.
-See
-[`docs/ANDROID.md`](../ANDROID.md) for the gate matrix and exact commands.
+`tests/test_android.py` (19 contracts, exit 0). `WOLF3D_TOUCH_COMPOSITION_TEST`
+compiles the real overlay pass into the host harness without enabling Android
+JNI/lifecycle paths; the suite asserts that the game framebuffer is unchanged,
+that logical presentation survives normal composition, and that a simulated SDL
+view reset is repaired from the authoritative presentation cache. Strict C11
+contracts cover geometry, coordinates, safe areas, touch ownership, the
+`CT_VUSE` edge, analogue movement, the layout editor and contextual dispatch; a
+representative `SANITIZE=1` run also passes (19/19). The final full synthetic
+regression is 260 OK, 21 skipped, exit 0.
+
+This proves native contracts and packaging only. Authorised-device captures
+exist for the Control/touch-settings menu, Classic 4:3 gameplay and Enhanced
+16:9 gameplay, but owner visual review, real multi-finger usability, sustained
+play, controller-connected gameplay/no-overlay evidence, device background/
+foreground lifecycle, interactive SAF selection and release signing remain
+`PARTIAL` or `NOT RUN`. A sanitizer or screenshot is not a substitute for the
+manual gates. See [`docs/ANDROID.md`](../ANDROID.md) for the gate matrix, exact
+commands and device procedure.

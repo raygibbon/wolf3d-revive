@@ -29,7 +29,8 @@ A second occurrence triggers an automation candidate. Tasks with high risk or li
 | AUTO-09 | Workshop round-trip integration | revision-selected test fixture | R6.6 | NOT IMPLEMENTED |
 | AUTO-10 | PR evidence/checklist creation | CI/template based on real test metadata | R0.6 | PARTIAL (CI workflow added; real-run confirmation pending) |
 | AUTO-11 | Texture/resource dimension inventory | extend future `tools/audit_content.py` with bounded metadata-only inspection | R1/R2 | R0.1 ONE-OFF INVENTORY ONLY; NOT IMPLEMENTED |
-| AUTO-12 | Android focused headless contracts | `python3 -m unittest discover -s tests -p test_android.py -v` | Android A12 | IMPLEMENTED (14 contracts in `tests/android_tests.c` + `tests/test_android.py`) |
+| AUTO-12 | Android focused headless contracts | `python3 -m unittest discover -s tests -p test_android.py -v` | Android A12 | IMPLEMENTED (19 contracts in `tests/android_tests.c` + `tests/test_android.py`; includes `WOLF3D_TOUCH_COMPOSITION_TEST`) |
+| AUTO-13 | Architecture include/global-state inventory | deterministic reviewed command from the R0.2 procedure below | R0.2/R0.3 | PROCEDURE DOCUMENTED; SCRIPT NOT IMPLEMENTED |
 
 The table is a **backlog**; no script is claimed to exist. Replace speculative names with tested stable commands when each revision delivers.
 
@@ -101,10 +102,11 @@ not replace the planned R0.4 capture/human-review gate or R0.5 sanitizer gate.
 
 ## Verified Android procedures
 
-These commands were executed again on 30 November 2026 after the folder-picker
-correction on `feature/android-port`. Full gate states, limitations and evidence
-paths are in [`docs/ANDROID.md`](../ANDROID.md). The test/build commands do not
-install anything on a device; the bounded smoke command below does.
+These commands were executed again on 30 November 2026 after the
+virtual-controller revision on `feature/android-port`. Full gate states,
+limitations and evidence paths are in [`docs/ANDROID.md`](../ANDROID.md). The
+test/build commands do not install anything on a device; the bounded smoke and
+device-capture commands below do.
 
 Prerequisites: `ANDROID_HOME` pointing at an SDK with platform 36/build-tools,
 a sibling CART checkout with the SDL3 Android backend and official AAR, and
@@ -116,6 +118,11 @@ drivers that launch the desktop binary also need
 `LD_LIBRARY_PATH="$SDL_SDK/build:$LD_LIBRARY_PATH"` so `libSDL3.so.0` resolves.
 
 ```sh
+export ANDROID_HOME=/path/to/Android/Sdk
+export SDL_SDK=/path/to/cart/vendor/SDL
+export PATH="$ANDROID_HOME/platform-tools:$PATH"
+export LD_LIBRARY_PATH="$SDL_SDK/build:$LD_LIBRARY_PATH"
+
 ./build/tools/cart doctor android                       # environment check
 ./build/tools/cart build --profile cart-sdl --verbose   # desktop production build
 python3 -m unittest discover -s tests -p test_android.py -v
@@ -127,6 +134,7 @@ python3 -m unittest discover -s tests -p test_display.py -v
 python3 -m unittest discover -s tests -p test_transition_audit.py -v
 python3 -m unittest discover -s tests -v                # full applicable regression
 SANITIZE=1 python3 -m unittest discover -s tests -p test_android.py -v
+python3 scripts/audit_transitions.py --write             # refresh generated inventory
 ./build/tools/cart android build debug                  # debug APK
 
 # Installed AAR inspection (read-only; see docs/ANDROID.md for the full block)
@@ -137,22 +145,27 @@ unzip -p ../cart/vendor/SDL/build-android/SDL3.aar classes-sources.jar \
 
 # Bounded device install/launch smoke (explicit device approval required;
 # cart tails logcat, so timeout exit 124 is expected)
-ANDROID_HOME=/path/to/Android/Sdk \
-PATH="/path/to/Android/Sdk/platform-tools:$PATH" \
-  timeout -k 10s --signal=INT 60 ./build/tools/cart android run debug
+timeout -k 10s --signal=INT 60 ./build/tools/cart android run debug
 ```
 
 `test_android.py` compiles all shared sources except `main.c` with strict C11
-warnings as errors and `-DWOLF3D_DISPLAY_TEST` for bounded audio/renderer test
-hooks. Its 14 contracts cover virtual input sources and edges, full-width
-touch ids, physical-touch suppression, contextual menu/weapon pulses, overlay
-ownership and visibility, configuration round-trip, case-insensitive folder
-name discovery, transactional WL6 import, SAF picker configuration, framebuffer
-isolation, pause-aware timing, renderer reset and audio pause/resume. Recorded
-final results: Android 14/14 OK, engine 41 OK (1 skipped), config 31 OK (1
-skipped), controls 3 OK (1 skipped), menu selection 1 OK, display 5 OK (2
-skipped), transition audit 4 OK, full suite 255 OK (21 skipped), sanitizer
-14/14 OK. All exited 0.
+warnings as errors, `-DWOLF3D_DISPLAY_TEST` for bounded audio/renderer hooks,
+`-DWOLF3D_TOUCH_SETTINGS_TEST` for the Android-only settings row and
+`-DWOLF3D_TOUCH_COMPOSITION_TEST` so the real overlay composition pass is
+compiled into the host suite without enabling Android JNI/lifecycle paths. Its
+19 contracts cover virtual input sources and edges, full-width touch ids,
+physical-touch suppression, contextual menu/weapon pulses, stable overlay role
+ids, shared geometry/hit-testing, safe-area containment, control separation,
+overlay ownership and visibility, the `CT_VUSE` rising edge through the original
+`Cmd_Use()` path, analogue movement and dominance, layout editor save/cancel/
+reset/mirror, configuration round-trip, case-insensitive folder name discovery,
+transactional WL6 import, SAF picker configuration, framebuffer isolation,
+independent composition before and after a simulated SDL presentation reset,
+pause-aware timing, renderer reset and audio pause/resume.
+Recorded final results: Android 19/19 OK, engine 41 OK (1 skipped), config 31
+OK (1 skipped), controls 3 OK (1 skipped), menu selection 1 OK, display 5 OK (2
+skipped), transition audit 4 OK, full suite 260 OK (21 skipped), sanitizer
+19/19 OK. All exited 0.
 
 The installed SDL 3.4.0 AAR must be inspected when changing dialog code: its
 headers declare `SDL_ShowOpenFolderDialog`, but the bundled Java backend only
@@ -170,15 +183,59 @@ unzip -l build/android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
 Expected: package `com.gibbyte.wolf3drevive`, `minSdk 24`, `targetSdk 36`,
-launchable `org.libsdl.app.SDLActivity`, native libraries only for
-`arm64-v8a`, and no WL6 archives in `assets/`. AGP 8.5.2 warns about
-compileSdk 36; the debug build still succeeds. Release signing, AAB and any
-device installation require explicit owner approval and are never implied by
-these commands. A bounded install/launch smoke run passed on an authorised
-device and logged `Folder picker unavailable; using multi-file fallback: That
-operation is not supported`, confirming the AAR-specific fallback path.
-Interactive SAF folder selection and gameplay acceptance remain OUTSTANDING in
-the checklist in [`docs/ANDROID.md`](../ANDROID.md).
+launchable `com.gibbyte.wolf3drevive.Wolf3DActivity`, native libraries only for
+`arm64-v8a`, no WL6 archives in `assets/`, and SAF JNI plus `TouchOverlay_Draw`
+strings in `libmain.so`. AGP 8.5.2 warns about compileSdk 36; the debug build
+still succeeds. Release signing, AAB and any device installation require
+explicit owner approval and are never implied by these commands. A bounded
+install/launch smoke run passed on an authorised device and logged `Folder
+picker unavailable; using multi-file fallback: That operation is not
+supported`, confirming the AAR-specific fallback path.
+
+For repeatable virtual-controller screenshots, install the rebuilt APK on an
+authorised device with an existing app-private WL6 installation, push a
+temporary config variant, then run this sequence as one uninterrupted shell
+sequence because the attract loop auto-advances after a few seconds:
+
+```sh
+DEV=<authorised-device-id>
+OUT=build/validation/android/virtual-controller
+APK=build/android/app/build/outputs/apk/debug/app-debug.apk
+
+adb -s "$DEV" install -r "$APK"
+adb -s "$DEV" push "$OUT/device-config-classic-25.toml" /data/local/tmp/w3r-config.toml
+adb -s "$DEV" shell run-as com.gibbyte.wolf3drevive cp /data/local/tmp/w3r-config.toml files/config.toml
+adb -s "$DEV" shell am force-stop com.gibbyte.wolf3drevive
+adb -s "$DEV" shell am start -n com.gibbyte.wolf3drevive/.Wolf3DActivity
+sleep 8
+adb -s "$DEV" shell input keyevent 66
+adb -s "$DEV" shell input tap 503 317
+adb -s "$DEV" shell input keyevent 20
+adb -s "$DEV" shell input keyevent 20
+adb -s "$DEV" shell input keyevent 66
+for i in 1 2 3 4 5 6; do adb -s "$DEV" shell input keyevent 20; done
+adb -s "$DEV" shell input keyevent 66
+adb -s "$DEV" exec-out screencap -p > "$OUT/final-menu-with-controls.png"
+for i in 1 2 3; do adb -s "$DEV" shell input keyevent 111; done
+adb -s "$DEV" shell input tap 503 117
+adb -s "$DEV" shell input keyevent 66
+adb -s "$DEV" shell input keyevent 66
+adb -s "$DEV" exec-out screencap -p > "$OUT/final-gameplay-classic-4-3.png"
+# Restore the exact pre-capture state. In the final evidence run no config existed:
+adb -s "$DEV" shell run-as com.gibbyte.wolf3drevive rm -f files/config.toml
+adb -s "$DEV" shell rm -f /data/local/tmp/w3r-config.toml
+```
+
+Use `keyevent 111` for Escape; `keyevent 4` exits the activity. For Enhanced
+16:9, push `device-config-enhanced-25.toml` instead and use the same launch and
+new-game steps to produce `final-gameplay-enhanced-16-9.png`. Verify each PNG is
+the full device size and that the game frame spans the usable output (the
+evidence run used 1340x800 and a non-black component spanning x=136..1205,
+y=0..799). If a config existed before capture, back it up and restore that
+exact file instead of removing it. Interactive SAF selection, owner visual
+review, physical multi-touch usability and controller-connected no-overlay
+capture remain `PARTIAL`/`NOT RUN` in the checklist in
+[`docs/ANDROID.md`](../ANDROID.md).
 
 ## Architecture inspection procedure
 
@@ -208,7 +265,7 @@ For Mermaid diagrams, review every arrow against that trace and check code
 fences are balanced. Do not infer purity from a function name: R0.2 found
 Classic rendering also mutates visibility/activation bookkeeping.
 
-**Automation candidate AUTO-12:** add a small architecture inventory command
+**Automation candidate AUTO-13:** add a small architecture inventory command
 after R0.3 establishes test helpers. It should emit sorted direct includes,
 SDL include violations outside the approved platform/main allow-list, and a
 curated global-state reference inventory. It must not attempt to infer semantic

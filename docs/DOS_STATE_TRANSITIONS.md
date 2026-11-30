@@ -87,7 +87,7 @@ Close with: Retain safe clipping as an intentional difference unless a bounded c
 
 Six versioned atomic native saves and separate score/config files replace DOS ten-slot formats. Native I/O/error and disk-flip phases differ.
 
-Source/implementation: [CP_LoadGame](../WOLFSRC/WL_MENU.C#L69); [GameRestoreClock](../src/engine/WL_PLAY.c#L260)
+Source/implementation: [CP_LoadGame](../WOLFSRC/WL_MENU.C#L69); [GameRestoreClock](../src/engine/WL_PLAY.c#L275)
 
 Rows: save-panel, load-panel, menu-save, menu-load, save-work, load-work, ordinary-load-setup, save-return, save-cancel, load-cancel, quicksave, quickload-confirm, quickload-yes, quick-resume, storage-error, name-save, asset-error, error-menu, save-cancel-game, load-cancel-game, preload-error, save-error.
 
@@ -576,7 +576,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Retain saved game and current display settings.
 - **Sound/music:** Restore saved logical digi mode and level track.
 - **Input/state:** Clear input; no gameplay advance.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330); [GameRestoreClock](../src/engine/WL_PLAY.c#L260)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330); [GameRestoreClock](../src/engine/WL_PLAY.c#L275)
 - **Regression evidence:** [save](#save), [loading](#loading). Open findings: storage, presentation.
 
 #### save-return: disk → gameplay
@@ -1056,7 +1056,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Classic/Modern bindings and mouse settings
 - **Sound/music:** Menu effects; boss key mutes music.
 - **Input/state:** Fresh arrows/hotkeys/Enter/Space; Escape returns; clear pending gameplay input.
-- **Revive:** [BeginControlsMenu](../src/engine/WL_CONTROLS_MENU.c#L110)
+- **Revive:** [BeginControlsMenu](../src/engine/WL_CONTROLS_MENU.c#L259)
 - **Regression evidence:** [interface](#interface). Open findings: hardware.
 
 #### return-controls: controls → menu
@@ -1326,7 +1326,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Classic/Modern bindings and mouse settings
 - **Sound/music:** Menu effects; boss key mutes music.
 - **Input/state:** Fresh arrows/hotkeys/Enter/Space; Escape returns; clear pending gameplay input.
-- **Revive:** [BeginControlsMenu](../src/engine/WL_CONTROLS_MENU.c#L110)
+- **Revive:** [BeginControlsMenu](../src/engine/WL_CONTROLS_MENU.c#L259)
 - **Regression evidence:** [interface](#interface). Open findings: hardware.
 
 #### controls-game: controls → gameplay
