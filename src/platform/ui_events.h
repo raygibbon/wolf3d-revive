@@ -10,6 +10,8 @@ enum {
     W3R_UI_DOWN    = 1u << 4,
     W3R_UI_LEFT    = 1u << 5,
     W3R_UI_RIGHT   = 1u << 6,
-    W3R_UI_WEAPON  = 1u << 7
+    W3R_UI_WEAPON  = 1u << 7,
+    W3R_UI_WEAPON_PREV = 1u << 8,
+    W3R_UI_WEAPON_NEXT = 1u << 9
 };
 #endif

@@ -4,6 +4,7 @@
 #include "sdl_audio.h"
 #include "sdl_input.h"
 #include "touch_overlay.h"
+#include "touch_tracker.h"
 #include "controller_input.h"
 #include "virtual_input.h"
 #include "engine/ID_TIME.h"
@@ -95,11 +96,9 @@ static Uint64 request_deadline;
 static int applied_w,applied_h;
 static SDL_RendererLogicalPresentation applied_mode=SDL_LOGICAL_PRESENTATION_DISABLED;
 static bool suspended,timing_reset;
-#ifdef __ANDROID__
-/* Touch-generated synthetic mouse events are ignored for one short window. */
-static unsigned touch_fingers;
-static uint64_t last_touch_ns;
-#endif
+/* Simulation ticks count only foreground time. Engine deadlines live in this
+   same domain, so a background interval cannot expire menus, fades or timers. */
+static uint64_t paused_ns,pause_started_ns;
 static char display_error[160];
 static bool consumed[SDL_SCANCODE_COUNT];
 #ifdef WOLF3D_DISPLAY_TEST
@@ -111,18 +110,33 @@ static bool Fail(unsigned operation) { if(fault!=operation) return false;fault=0
 #else
 static bool Fail(unsigned operation) { (void)operation;return false; }
 #endif
-/* Android app lifecycle events are only delivered to event watchers. Keep the
-   watcher limited to flags; the main loop owns simulation and audio state. */
+static uint64_t ActiveNS(uint64_t now_ns)
+{
+    if(suspended && pause_started_ns && now_ns>=pause_started_ns)
+        return pause_started_ns>paused_ns?pause_started_ns-paused_ns:0;
+    return now_ns>=paused_ns?now_ns-paused_ns:0;
+}
+uint64_t VL_GetTicksNS(void) { return ActiveNS(SDL_GetTicksNS()); }
+/* Android app lifecycle events are only delivered to event watchers. Clear
+   input there too: SDL may block the native thread during pause, so the main
+   loop's suspended branch is not guaranteed to run. */
 static bool SDLCALL LifecycleWatch(void *userdata, SDL_Event *event)
 {
     (void)userdata;
     switch (event->type) {
     case SDL_EVENT_WILL_ENTER_BACKGROUND:
     case SDL_EVENT_DID_ENTER_BACKGROUND:
-        suspended=true;timing_reset=true;IN_SDLFocusLost();break;
+        if(!suspended) { pause_started_ns=SDL_GetTicksNS();suspended=true; }
+        timing_reset=true;VirtualInput_Clear();
+        Audio_SetPaused(true);IN_SDLFocusLost();break;
     case SDL_EVENT_WILL_ENTER_FOREGROUND:
     case SDL_EVENT_DID_ENTER_FOREGROUND:
-        suspended=false;timing_reset=true;break;
+        if(suspended && pause_started_ns) {
+            uint64_t now_ns=SDL_GetTicksNS();
+            paused_ns+=now_ns-pause_started_ns;pause_started_ns=0;
+        }
+        suspended=false;timing_reset=true;request_deadline=0;auto_retry=0;
+        VirtualInput_Clear();IN_SDLFocusGained();break;
     default:break;
     }
     return true;
@@ -148,20 +162,25 @@ static void UpdateTouchLayout(void)
 }
 static void HandleFinger(const SDL_Event *event)
 {
-    float nx=event->tfinger.x,ny=event->tfinger.y;
-    if(!(nx>=0.0f && nx<=1.0f && ny>=0.0f && ny<=1.0f)) return;
-    last_touch_ns=SDL_GetTicksNS();
+    uint64_t now_ns=SDL_GetTicksNS();
+    bool release=event->type==SDL_EVENT_FINGER_UP || event->type==SDL_EVENT_FINGER_CANCELED;
+    if(!release) {
+        float nx=event->tfinger.x,ny=event->tfinger.y;
+        if(!(nx>=0.0f && nx<=1.0f && ny>=0.0f && ny<=1.0f)) return;
+    }
+    /* Physical liveness is tracked separately from overlay slot ownership. */
     switch(event->type) {
     case SDL_EVENT_FINGER_DOWN:
-        if(!TouchOverlay_FingerHeld(event->tfinger.fingerID)) ++touch_fingers;
-        TouchOverlay_FingerDown(event->tfinger.fingerID,nx,ny);
+        TouchTracker_Down(event->tfinger.fingerID,now_ns);
+        TouchOverlay_FingerDown(event->tfinger.fingerID,event->tfinger.x,event->tfinger.y);
         break;
     case SDL_EVENT_FINGER_MOTION:
-        TouchOverlay_FingerMove(event->tfinger.fingerID,nx,ny);
+        TouchTracker_Move(event->tfinger.fingerID,now_ns);
+        TouchOverlay_FingerMove(event->tfinger.fingerID,event->tfinger.x,event->tfinger.y);
         break;
     case SDL_EVENT_FINGER_UP:
     case SDL_EVENT_FINGER_CANCELED:
-        if(TouchOverlay_FingerHeld(event->tfinger.fingerID) && touch_fingers) --touch_fingers;
+        TouchTracker_Up(event->tfinger.fingerID,now_ns);
         TouchOverlay_FingerUp(event->tfinger.fingerID,event->type==SDL_EVENT_FINGER_CANCELED);
         break;
     default:break;
@@ -339,7 +358,8 @@ void VL_Shutdown(void)
 {
 #ifdef __ANDROID__
     VirtualInput_Shutdown();
-    touch_fingers=0;last_touch_ns=0;
+#else
+    TouchTracker_Reset();
 #endif
     SDL_RemoveEventWatch(LifecycleWatch,NULL);
     IN_SDLFocusLost();
@@ -354,6 +374,7 @@ void VL_Shutdown(void)
     uploaded=false;integer_scale=pending=target=restore_size=size_pending=false;
     window_w=960;window_h=720;applied_mode=SDL_LOGICAL_PRESENTATION_DISABLED;
     display_error[0]=0;memset(consumed,0,sizeof(consumed));IN_SDLFocusLost();
+    suspended=false;timing_reset=false;paused_ns=pause_started_ns=0;request_deadline=0;auto_retry=0;
     vl_active_context = NULL;
 }
 
@@ -376,6 +397,9 @@ bool VL_StartupWithContext(const game_context_t *ctx)
        filtered in the input layer; restrict launch to landscape here. */
     (void)SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     (void)SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "0");
+    /* Keep the native thread running so the main loop can pause deliberately
+       instead of relying on SDL's blocking pause behaviour. */
+    (void)SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "0");
 #endif
     if (!SDL_Init(SDL_INIT_VIDEO)) goto failed;
 #ifdef __ANDROID__
@@ -395,8 +419,9 @@ bool VL_StartupWithContext(const game_context_t *ctx)
     TouchOverlay_ClearAll();
     UpdateTouchLayout();
 #endif
+    TouchTracker_Reset();
     SDL_AddEventWatch(LifecycleWatch,NULL);
-    suspended=false;timing_reset=false;
+    suspended=false;timing_reset=false;paused_ns=pause_started_ns=0;
     IN_SDLReset();uploads = 0;
     vl_active_context = ctx;
     return true;
@@ -432,7 +457,7 @@ bool VL_VSyncPaced(double refresh)
     return renderer && SDL_GetRenderVSync(renderer,&interval) && interval!=0 &&
         (double)present_ns>=500000000.0/refresh;
 }
-uint64_t VL_GetTicks70(void) { return TimeCount_FromNS(SDL_GetTicksNS()); }
+uint64_t VL_GetTicks70(void) { return TimeCount_FromNS(ActiveNS(SDL_GetTicksNS())); }
 bool VL_IsSuspended(void) { return suspended; }
 bool VL_ConsumeTimingReset(void)
 {
@@ -548,6 +573,19 @@ bool VL_Capture(const char *path)
     return ok;
 }
 
+static void ResetRenderTargets(void)
+{
+    if(texture) { SDL_DestroyTexture(texture);texture=NULL; }
+    uploaded=false;
+    FreeHigh(&high);high_uploaded=false;auto_retry=0;
+    applied_mode=SDL_LOGICAL_PRESENTATION_DISABLED;applied_w=applied_h=0;
+    if(renderer) {
+        texture=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STREAMING,
+                                  W3R_SCREEN_WIDTH,W3R_SCREEN_HEIGHT);
+        if(!texture) (void)DisplayError();
+    }
+}
+
 bool VL_PollQuit(void)
 {
     SyncCapture();
@@ -562,11 +600,24 @@ bool VL_PollQuit(void)
             /* Surface recreation or rotation: recompute logical presentation. */
             applied_mode=SDL_LOGICAL_PRESENTATION_DISABLED;applied_w=applied_h=0;
 #ifdef __ANDROID__
+            TouchTracker_Reset();
             UpdateTouchLayout();
 #endif
         }
-        else if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) { memset(consumed,0,sizeof(consumed));IN_SDLFocusLost(); }
+        else if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+            memset(consumed,0,sizeof(consumed));IN_SDLFocusLost();
+#ifdef __ANDROID__
+            VirtualInput_Clear();
+#endif
+        }
         else if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) IN_SDLFocusGained();
+        else if (event.type == SDL_EVENT_RENDER_TARGETS_RESET ||
+                 event.type == SDL_EVENT_RENDER_DEVICE_RESET) ResetRenderTargets();
+        else if (event.type == SDL_EVENT_RENDER_DEVICE_LOST) { /* SDL reports an unrecoverable context. */
+            (void)SDL_SetError("SDL renderer device lost");quit=true;
+        }
+        /* Events queued around a lifecycle transition must not become resumed input. */
+        else if (suspended) continue;
 #ifdef __ANDROID__
         else if (event.type == SDL_EVENT_GAMEPAD_ADDED || event.type == SDL_EVENT_GAMEPAD_REMOVED)
             Controller_HandleEvent(&event);
@@ -576,11 +627,11 @@ bool VL_PollQuit(void)
         /* SDL can synthesise mouse events from touches; ignore those while a
            finger is down and for a short settling window afterwards. */
         else if (event.type == SDL_EVENT_MOUSE_MOTION) {
-            if(!touch_fingers && (!last_touch_ns || SDL_GetTicksNS()-last_touch_ns>=300000000ULL))
+            if(!TouchTracker_Suppressed(SDL_GetTicksNS()))
                 IN_SDLPointerMotion(event.motion.xrel,event.motion.yrel);
         }
         else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
-            if(!touch_fingers && (!last_touch_ns || SDL_GetTicksNS()-last_touch_ns>=300000000ULL))
+            if(!TouchTracker_Suppressed(SDL_GetTicksNS()))
                 IN_SDLMouseButton(event.button.button,event.type==SDL_EVENT_MOUSE_BUTTON_DOWN);
         }
 #else

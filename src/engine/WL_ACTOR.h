@@ -91,6 +91,8 @@ void GiveWeapon(int weapon);
 void HealSelf(int points);
 void TakeDamage(int points,objtype *attacker);
 void CheckWeaponChange(void);
+/* Rule-aware cyclic weapon selection over the owned range 0..best. */
+int WL_WeaponCycle(int current,int best,int direction);
 void T_Attack(bool attack);
 void UpdateFace(void);
 bool DrawStatus(void);

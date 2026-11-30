@@ -29,7 +29,7 @@ A second occurrence triggers an automation candidate. Tasks with high risk or li
 | AUTO-09 | Workshop round-trip integration | revision-selected test fixture | R6.6 | NOT IMPLEMENTED |
 | AUTO-10 | PR evidence/checklist creation | CI/template based on real test metadata | R0.6 | PARTIAL (CI workflow added; real-run confirmation pending) |
 | AUTO-11 | Texture/resource dimension inventory | extend future `tools/audit_content.py` with bounded metadata-only inspection | R1/R2 | R0.1 ONE-OFF INVENTORY ONLY; NOT IMPLEMENTED |
-| AUTO-12 | Android focused headless contracts | `python3 -m unittest discover -s tests -p test_android.py -v` | Android A12 | IMPLEMENTED (`tests/android_tests.c` + `tests/test_android.py`) |
+| AUTO-12 | Android focused headless contracts | `python3 -m unittest discover -s tests -p test_android.py -v` | Android A12 | IMPLEMENTED (12 contracts in `tests/android_tests.c` + `tests/test_android.py`) |
 
 The table is a **backlog**; no script is claimed to exist. Replace speculative names with tested stable commands when each revision delivers.
 
@@ -101,23 +101,45 @@ not replace the planned R0.4 capture/human-review gate or R0.5 sanitizer gate.
 
 ## Verified Android procedures
 
-These commands were executed on 30 November 2026 on `feature/android-port`.
-Full gate states, limitations and artifact paths are in
+These commands were executed again on 30 November 2026 after the input,
+lifecycle and configuration corrections on `feature/android-port`. Full gate
+states, limitations and evidence paths are in
 [`docs/ANDROID.md`](../ANDROID.md). They do not install anything on a device.
 
-Prerequisites: `ANDROID_HOME` pointing at a SDK with platform 36/build-tools,
-a CART build with the SDL3 Android backend and SDL3 AAR, and the CART SDL3
-diag-source fix on `../cart` branch `fix/sdl3-android-diag` (commit `3ec716e`).
-App-level unittest drivers that launch the desktop binary need
-`LD_LIBRARY_PATH=<cart>/vendor/SDL/build` so `libSDL3.so.0` resolves.
+Prerequisites: `ANDROID_HOME` pointing at an SDK with platform 36/build-tools,
+a sibling CART checkout with the SDL3 Android backend and official AAR, and
+the CART SDL3 diag-source fix on branch `fix/sdl3-android-diag`, commit
+`3ec716eb8a8f6e3371598e89891139affccfbb9e` — the minimum compatible CART
+revision. Earlier revisions conflict with the SDLActivity backend. Export
+`SDL_SDK=<cart>/vendor/SDL` for the headless C harnesses; app-level unittest
+drivers that launch the desktop binary also need
+`LD_LIBRARY_PATH="$SDL_SDK/build:$LD_LIBRARY_PATH"` so `libSDL3.so.0` resolves.
 
 ```sh
 ./build/tools/cart doctor android                       # environment check
-./build/tools/cart android build debug                  # debug APK
+./build/tools/cart build --profile cart-sdl --verbose   # desktop production build
 python3 -m unittest discover -s tests -p test_android.py -v
+python3 -m unittest discover -s tests -p test_engine.py -v
 python3 -m unittest discover -s tests -p test_config.py -v
 python3 -m unittest discover -s tests -p test_controls.py -v
+python3 -m unittest discover -s tests -p test_menu_selection.py -v
+python3 -m unittest discover -s tests -p test_display.py -v
+python3 -m unittest discover -s tests -p test_transition_audit.py -v
+python3 -m unittest discover -s tests -v                # full applicable regression
+SANITIZE=1 python3 -m unittest discover -s tests -p test_android.py -v
+./build/tools/cart android build debug                  # debug APK
 ```
+
+`test_android.py` compiles all shared sources except `main.c` with strict C11
+warnings as errors and `-DWOLF3D_DISPLAY_TEST` for bounded audio/renderer test
+hooks. Its 12 contracts cover virtual input sources and edges, full-width
+touch ids, physical-touch suppression, contextual menu/weapon pulses, overlay
+ownership and visibility, configuration round-trip, transactional WL6 import,
+SAF names, framebuffer isolation, pause-aware timing, renderer reset and audio
+pause/resume. Recorded final results: Android 12/12 OK, engine 41 OK (1
+skipped), config 31 OK (1 skipped), controls 3 OK (1 skipped), menu selection
+1 OK, display 5 OK (2 skipped), transition audit 4 OK, full suite 253 OK (21
+skipped), sanitizer 12/12 OK. All exited 0.
 
 Package verification is read-only and uses the SDK build-tools:
 
@@ -131,7 +153,8 @@ launchable `org.libsdl.app.SDLActivity`, native libraries only for
 `arm64-v8a`, and no WL6 archives in `assets/`. AGP 8.5.2 warns about
 compileSdk 36; the debug build still succeeds. Release signing, AAB and any
 device installation require explicit owner approval and are never implied by
-these commands.
+these commands. The device acceptance checklist is in
+[`docs/ANDROID.md`](../ANDROID.md) and remains NOT RUN.
 
 ## Architecture inspection procedure
 

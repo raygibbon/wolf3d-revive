@@ -178,17 +178,21 @@ save_path=SDL_GetPrefPath(NULL,GameContext_Identity(&game_ctx)->prefs_id);
     }
     uint64_t completed_tick=ticks,next_frame=0;
     bool scheduled_before=false;double previous_refresh=0.0;unsigned long frame=0;
+#ifdef __ANDROID__
+    bool was_suspended=false;
+#endif
     while(!VL_PollQuit() && DemoLoopState()!=UI_DONE) {
         /* Background time must never become gameplay time or player input. */
         if(VL_IsSuspended()) {
             Audio_SetPaused(true);
 #ifdef __ANDROID__
-            VirtualInput_Clear();
+            VirtualInput_Clear();was_suspended=true;
 #endif
             SDL_Delay(50);continue;
         }
         Audio_SetPaused(false);
 #ifdef __ANDROID__
+        if(was_suspended) { VirtualInput_Clear();was_suspended=false; }
         VirtualInput_Pump();
 #endif
         if(VL_ConsumeTimingReset()) {
@@ -196,7 +200,7 @@ save_path=SDL_GetPrefPath(NULL,GameContext_Identity(&game_ctx)->prefs_id);
             scheduled_before=false;previous_refresh=0.0;
         }
         display_settings display={0};bool scheduled=VL_DisplayGet(&display) && display.high_resolution && display.smooth;
-        uint64_t now=SDL_GetTicksNS();
+        uint64_t now=VL_GetTicksNS();
         double refresh=scheduled?VL_MonitorRefreshRate():60.0;
         if(scheduled!=scheduled_before || refresh!=previous_refresh) {
             next_frame=0;scheduled_before=scheduled;previous_refresh=refresh;
@@ -207,15 +211,15 @@ save_path=SDL_GetPrefPath(NULL,GameContext_Identity(&game_ctx)->prefs_id);
             if(!DemoLoop(completed_tick)) { fprintf(stderr,"Original UI: %s\n",CA_Error());goto video_done; }
         }
         Audio_Pump();
-        now=SDL_GetTicksNS();
+        now=VL_GetTicksNS();
         if(!scheduled || now>=next_frame) {
             if(!VW_UpdateScreen()) { fprintf(stderr,"SDL3 presentation: %s\n",VL_Error());goto video_done; }
             ++frame;if(frames && frame>=frames) break;
-            next_frame=WL_PresentationDeadline(now,SDL_GetTicksNS(),refresh,VL_VSyncPaced(refresh));
+            next_frame=WL_PresentationDeadline(now,VL_GetTicksNS(),refresh,VL_VSyncPaced(refresh));
         }
         if(!scheduled) VL_Sleep(4);
         else {
-            now=SDL_GetTicksNS();uint64_t wake=WL_TickNS(completed_tick+1);
+            now=VL_GetTicksNS();uint64_t wake=WL_TickNS(completed_tick+1);
             if(next_frame<wake) wake=next_frame;
             if(wake>now) SDL_DelayNS(wake-now>4000000?4000000:wake-now);
         }

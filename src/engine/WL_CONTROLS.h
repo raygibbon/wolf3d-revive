@@ -14,6 +14,17 @@ typedef enum { CT_FORWARD,CT_BACK,CT_LEFT,CT_RIGHT,CT_STRAFE_LEFT,CT_STRAFE_RIGH
 #define CT_VUSE 2u
 #define CT_VRUN 4u
 #define CT_VDEADZONE 0.35f
+/* Touch presentation preferences are engine-independent settings, so the
+   original controls menu can edit them without depending on an SDL module. */
+typedef enum { TOUCH_VISIBILITY_AUTOMATIC=0, TOUCH_VISIBILITY_ALWAYS=1, TOUCH_VISIBILITY_HIDDEN=2 } touch_visibility;
+typedef struct {
+    unsigned visibility,opacity,size,deadzone,sensitivity;
+    bool invert;
+} touch_config;
+void TouchConfig_Get(touch_config *config);
+bool TouchConfig_Set(const touch_config *config);
+const char *TouchConfig_VisibilityName(unsigned visibility);
+unsigned TouchConfig_CycleVisibility(unsigned visibility,int direction);
 typedef struct {
     float move_x,move_y; /* forward is +move_y, strafe right is +move_x */
     float deadzone;
@@ -24,6 +35,9 @@ typedef struct {
 void CT_VirtualSet(unsigned source,const ct_virtual_state *state);
 void CT_VirtualClear(unsigned source);
 void CT_VirtualAction(ct_action action); /* one-shot weapon/menu edge */
+/* One-shot owned-weapon cycling request: -1 previous, +1 next. */
+void CT_VirtualWeaponCycle(int direction);
+int CT_ConsumeWeaponCycle(void);
 typedef struct {
     unsigned binding[CT_ACTIONS][2];
     bool mouse,invert;

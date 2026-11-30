@@ -10,15 +10,26 @@
 #include <string.h>
 static SDL_AudioStream *stream;
 static uint64_t generation;
+static bool audio_paused;
 static int queue_bytes=48000*4*80/1000;
 static char error[256];
 bool Audio_Active(void) { return stream!=NULL; }
 void Audio_SetPaused(bool paused)
 {
-    if (stream) {
-        if (paused) (void)SDL_PauseAudioStreamDevice(stream);
-        else (void)SDL_ResumeAudioStreamDevice(stream);
+    if (!stream || paused==audio_paused) return;
+    if (paused) {
+        if (!SDL_PauseAudioStreamDevice(stream))
+            (void)snprintf(error,sizeof(error),"Cannot pause audio: %s",SDL_GetError());
+    } else {
+        /* Drop pre-pause PCM and resync the synthesis generation before the
+           first resumed pump, so stale samples cannot play on foreground. */
+        if (!SDL_ClearAudioStream(stream) || !SDL_ResumeAudioStreamDevice(stream)) {
+            (void)snprintf(error,sizeof(error),"Cannot resume audio: %s",SDL_GetError());
+            Audio_Shutdown();return;
+        }
+        generation=SD_OutputGeneration();
     }
+    audio_paused=paused;
 }
 #ifdef WOLF3D_DISPLAY_TEST
 int Audio_TestQueuedBytes(void) { return stream?SDL_GetAudioStreamQueued(stream):-1; }
@@ -29,7 +40,7 @@ const char *Audio_Error(void) { return error; }
 void Audio_Shutdown(void)
 {
     if(stream) { SDL_DestroyAudioStream(stream);stream=NULL; }
-    SD_Shutdown();SDL_QuitSubSystem(SDL_INIT_AUDIO);
+    audio_paused=false;SD_Shutdown();SDL_QuitSubSystem(SDL_INIT_AUDIO);
 }
 static SDL_AudioStream *OpenOutput(const SDL_AudioSpec *spec)
 {

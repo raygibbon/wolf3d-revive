@@ -4,6 +4,7 @@
 #include "virtual_input.h"
 #include "touch_overlay.h"
 #include "controller_input.h"
+#include "touch_tracker.h"
 #include "ui_events.h"
 #include "engine/ID_IN.h"
 #include "engine/WL_CONTROLS.h"
@@ -15,23 +16,45 @@ static void Pulse(unsigned scan)
     IN_MenuKeyEvent(scan,true);
     IN_MenuKeyEvent(scan,false);
 }
-static void Confirm(void) { Pulse(sc_Enter);Pulse(sc_Y); }
-static void Back(void) { Pulse(sc_Escape);Pulse(sc_N); }
+static bool Gameplay(ui_state state) { return state==UI_GAME || state==UI_DEMO; }
+static bool Confirmation(ui_state state) { return state==UI_CONFIRM; }
+static void Confirm(ui_state state)
+{
+    /* A confirmation consumes Y/N. Emitting Enter as well leaves a stale key
+       for the next screen; gameplay has no keyboard confirm row. */
+    if(Confirmation(state)) Pulse(sc_Y);
+    else if(!Gameplay(state)) Pulse(sc_Enter);
+}
+static void Back(ui_state state)
+{
+    if(Confirmation(state)) Pulse(sc_N);
+    else if(Gameplay(state)) CT_VirtualAction(CT_MENU);
+    else Pulse(sc_Escape);
+}
 static void Weapon(unsigned index)
 {
     static const ct_action actions[4]={CT_WEAPON1,CT_WEAPON2,CT_WEAPON3,CT_WEAPON4};
     if(index && index<=4) CT_VirtualAction(actions[index-1]);
 }
-static void Dispatch(unsigned ui,unsigned weapon)
+void VirtualInput_DispatchUI(ui_state state,unsigned ui,unsigned weapon)
 {
+    if(ui&(W3R_UI_WEAPON_PREV|W3R_UI_WEAPON_NEXT))
+        CT_VirtualWeaponCycle((ui&W3R_UI_WEAPON_NEXT)?1:-1);
     if(ui&W3R_UI_WEAPON) Weapon(weapon);
-    if(ui&W3R_UI_MENU) { CT_VirtualAction(CT_MENU);Pulse(sc_Escape); }
-    if(ui&W3R_UI_BACK) Back();
-    if(ui&W3R_UI_CONFIRM) Confirm();
-    if(ui&W3R_UI_UP) Pulse(sc_UpArrow);
-    if(ui&W3R_UI_DOWN) Pulse(sc_DownArrow);
-    if(ui&W3R_UI_LEFT) Pulse(sc_LeftArrow);
-    if(ui&W3R_UI_RIGHT) Pulse(sc_RightArrow);
+    /* One menu action: gameplay uses CT_MENU, menus use Escape. Emitting both
+       left an Escape pending that could immediately close the opened menu. */
+    if(ui&W3R_UI_MENU) {
+        if(Gameplay(state)) CT_VirtualAction(CT_MENU);
+        else Pulse(sc_Escape);
+    }
+    if(ui&W3R_UI_BACK) Back(state);
+    if(ui&W3R_UI_CONFIRM) Confirm(state);
+    if(!Gameplay(state)) {
+        if(ui&W3R_UI_UP) Pulse(sc_UpArrow);
+        if(ui&W3R_UI_DOWN) Pulse(sc_DownArrow);
+        if(ui&W3R_UI_LEFT) Pulse(sc_LeftArrow);
+        if(ui&W3R_UI_RIGHT) Pulse(sc_RightArrow);
+    }
 }
 void VirtualInput_Pump(void)
 {
@@ -39,17 +62,34 @@ void VirtualInput_Pump(void)
     Controller_Pump();
     unsigned touch_weapon=0,pad_weapon=0;
     unsigned ui=TouchOverlay_ConsumeUI(&touch_weapon)|Controller_ConsumeUI(&pad_weapon);
-    Dispatch(ui,touch_weapon?touch_weapon:pad_weapon);
+    VirtualInput_DispatchUI(DemoLoopState(),ui,touch_weapon?touch_weapon:pad_weapon);
+}
+void VirtualInput_DispatchTap(ui_state state,int x,int y)
+{
+    /* Original menus and the confirmation prompt keep their pixels. Touch
+       taps select an active main-menu row; other menu rows use the original
+       navigation edges, with centre = confirm and far-left = back. */
+    if(Confirmation(state)) { if(x<160) Back(state);else Confirm(state);return; }
+    if(state==UI_MENU && WL_MenuSelectRow(x,y)) { Confirm(state);return; }
+    if(Gameplay(state) || state==UI_DONE) return;
+    if(x<48) Back(state);
+    else if(y<40) Pulse(sc_UpArrow);
+    else if(y>160) Pulse(sc_DownArrow);
+    else if(x<96) Pulse(sc_LeftArrow);
+    else if(x>224) Pulse(sc_RightArrow);
+    else Confirm(state);
 }
 void VirtualInput_HandleTap(int x,int y)
 {
-    if(WL_MenuSelectRow(x,y)) Confirm();
+    VirtualInput_DispatchTap(DemoLoopState(),x,y);
 }
 void VirtualInput_Clear(void)
 {
     (void)TouchOverlay_ConsumeUI(NULL);
     (void)Controller_ConsumeUI(NULL);
     TouchOverlay_ClearAll();
+    TouchTracker_Reset();
+    Controller_ClearTransientState();
     CT_VirtualClear(0);CT_VirtualClear(1);
 }
 void VirtualInput_Shutdown(void)

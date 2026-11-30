@@ -4,14 +4,18 @@
 #define W3R_CONTROLLER_INPUT_H
 #include <stdbool.h>
 #include "ui_events.h"
+
+#define CONTROLLER_TURN_DEADZONE 0.18f
 /* Headless mapping helpers used by automated tests. */
 void Controller_MapStick(float x,float y,float *move_x,float *move_y);
-int Controller_MapTurn(float x,unsigned sensitivity,bool invert);
+int Controller_MapTurn(float x,unsigned sensitivity,bool invert,float deadzone);
 void Controller_Init(void);
 void Controller_Shutdown(void);
 void Controller_HandleEvent(const void *event);
 void Controller_Pump(void);
 unsigned Controller_Count(void);
-/* Weapon index is returned separately: 0 means no weapon edge. */
+/* Clear pending edges and resync held-button history without emitting edges. */
+void Controller_ClearTransientState(void);
+/* Weapon index is returned separately: 0 means no direct weapon edge. */
 unsigned Controller_ConsumeUI(unsigned *weapon);
 #endif

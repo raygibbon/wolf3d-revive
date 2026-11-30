@@ -25,6 +25,8 @@ uint64_t VL_GetTicks70(void);
 bool VL_IsSuspended(void);
 /* Timing reference changed; the main loop must restart its 70 Hz schedule. */
 bool VL_ConsumeTimingReset(void);
+/* Pause-aware wall time in nanoseconds, shared with the simulation scheduler. */
+uint64_t VL_GetTicksNS(void);
 double VL_MonitorRefreshRate(void); /* Current output Hz, bounded, 60 Hz fallback. */
 bool VL_VSyncPaced(double refresh); /* Last present actually blocked for VSync. */
 #ifdef WOLF3D_DISPLAY_TEST

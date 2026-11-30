@@ -23,27 +23,47 @@ void Controller_MapStick(float x,float y,float *move_x,float *move_y)
     if(move_x) { if(x>1.0f) x=1.0f;if(x< -1.0f) x= -1.0f;*move_x=x; }
     if(move_y) { if(y>1.0f) y=1.0f;if(y< -1.0f) y= -1.0f;*move_y=y; }
 }
-int Controller_MapTurn(float x,unsigned sensitivity,bool invert)
+int Controller_MapTurn(float x,unsigned sensitivity,bool invert,float deadzone)
 {
     if(x>1.0f) x=1.0f;
     if(x< -1.0f) x= -1.0f;
+    if(!(deadzone>0.0f && deadzone<1.0f)) deadzone=CONTROLLER_TURN_DEADZONE;
+    float magnitude=fabsf(x);
+    if(magnitude<=deadzone) return 0;
+    /* Rescale the live range so a calibrated stick still reaches full rate. */
+    x=(x<0.0f?-1.0f:1.0f)*(magnitude-deadzone)/(1.0f-deadzone);
     float rate=(float)(sensitivity? sensitivity:10)/10.0f;
     if(invert) rate= -rate;
     return (int)(x*rate*90.0f);
 }
-static void ResetState(void)
+static void ClearPending(void)
 {
+    pending_ui=pending_weapon=0;
     CT_VirtualClear(1);
-    memset(previous_button,0,sizeof(previous_button));
+}
+static void SyncHistory(void)
+{
+    if(active_pad)
+        for(unsigned i=0;i<SDL_GAMEPAD_BUTTON_COUNT;++i)
+            previous_button[i]=SDL_GetGamepadButton(active_pad,(SDL_GamepadButton)i);
+    else
+        memset(previous_button,0,sizeof(previous_button));
+}
+void Controller_ClearTransientState(void)
+{
+    ClearPending();
+    SyncHistory();
 }
 static void Refresh(void)
 {
+    SDL_Gamepad *old_pad=active_pad;
+    SDL_JoystickID old_id=active_id;
     active_pad=NULL;active_id=0;
     for(unsigned i=0;i<count;++i)
         if(!active_pad || (unsigned)pads[i].id<(unsigned)active_id) {
             active_pad=pads[i].pad;active_id=pads[i].id;
         }
-    if(!active_pad) ResetState();
+    if(!active_pad || old_pad!=active_pad || old_id!=active_id) Controller_ClearTransientState();
     TouchOverlay_SetControllerCount(count);
 }
 static void Add(SDL_JoystickID id)
@@ -70,13 +90,14 @@ void Controller_Init(void)
 {
     if(initialized) return;
     if(!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) return;
-    initialized=true;count=0;active_pad=NULL;
+    initialized=true;count=0;active_pad=NULL;active_id=0;
     int total=0;
     SDL_JoystickID *ids=SDL_GetGamepads(&total);
     if(ids) {
         for(int i=0;i<total;++i) Add(ids[i]);
         SDL_free(ids);
     }
+    Controller_ClearTransientState();
     TouchOverlay_SetControllerCount(count);
 }
 void Controller_Shutdown(void)
@@ -84,7 +105,8 @@ void Controller_Shutdown(void)
     if(!initialized) return;
     for(unsigned i=0;i<count;++i) SDL_CloseGamepad(pads[i].pad);
     memset(pads,0,sizeof(pads));count=0;active_pad=NULL;active_id=0;
-    pending_ui=pending_weapon=0;ResetState();TouchOverlay_SetControllerCount(0);
+    ClearPending();memset(previous_button,0,sizeof(previous_button));
+    TouchOverlay_SetControllerCount(0);
     SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
     initialized=false;
 }
@@ -129,7 +151,7 @@ void Controller_Pump(void)
     if(dpad_right) state.move_x=1.0f;
     touch_config cfg;TouchConfig_Get(&cfg);
     state.turn=Controller_MapTurn((float)SDL_GetGamepadAxis(active_pad,SDL_GAMEPAD_AXIS_RIGHTX)/32767.0f,
-                                  cfg.sensitivity,cfg.invert);
+                                   cfg.sensitivity,cfg.invert,CONTROLLER_TURN_DEADZONE);
     if((float)SDL_GetGamepadAxis(active_pad,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)/32767.0f>0.25f) state.buttons|=CT_VFIRE;
     if(SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_SOUTH)) state.buttons|=CT_VUSE;
     if(SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_LEFT_STICK)) state.buttons|=CT_VRUN;
@@ -142,10 +164,7 @@ void Controller_Pump(void)
     Edge(SDL_GAMEPAD_BUTTON_EAST,W3R_UI_BACK);
     Edge(SDL_GAMEPAD_BUTTON_START,W3R_UI_MENU);
     Edge(SDL_GAMEPAD_BUTTON_BACK,W3R_UI_MENU);
-    static const SDL_GamepadButton weapons[2]={SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER};
-    for(unsigned i=0;i<2;++i)
-        if(SDL_GetGamepadButton(active_pad,weapons[i]) && !previous_button[weapons[i]]) {
-            pending_ui|=W3R_UI_WEAPON;pending_weapon=i+1U;
-        }
-    for(unsigned i=0;i<2;++i) previous_button[weapons[i]]=SDL_GetGamepadButton(active_pad,weapons[i]);
+    /* Shoulders cycle owned weapons through gameplay rules, not fixed slots. */
+    Edge(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,W3R_UI_WEAPON_PREV);
+    Edge(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,W3R_UI_WEAPON_NEXT);
 }

@@ -3,23 +3,21 @@
 #ifndef W3R_TOUCH_OVERLAY_H
 #define W3R_TOUCH_OVERLAY_H
 #include <stdbool.h>
+#include <stdint.h>
 #include "ui_events.h"
+#include "engine/WL_CONTROLS.h"
 
-typedef enum { TOUCH_VISIBILITY_AUTOMATIC=0, TOUCH_VISIBILITY_ALWAYS=1, TOUCH_VISIBILITY_HIDDEN=2 } touch_visibility;
-typedef struct {
-    unsigned visibility,opacity,size,deadzone,sensitivity;
-    bool invert;
-} touch_config;
-void TouchConfig_Get(touch_config *config);
-bool TouchConfig_Set(const touch_config *config);
+/* Presentation-layer id, wide enough for SDL_FingerID without exposing SDL
+   headers to engine-only compilation units. */
+typedef uint64_t w3r_finger_id;
 
 void TouchOverlay_SetLayout(int window_w,int window_h,int safe_x,int safe_y,int safe_w,int safe_h);
 void TouchOverlay_SetControllerCount(unsigned count);
 void TouchOverlay_SetMenuMode(bool menu);
-bool TouchOverlay_FingerHeld(unsigned finger);
-void TouchOverlay_FingerDown(unsigned finger,float nx,float ny);
-void TouchOverlay_FingerMove(unsigned finger,float nx,float ny);
-void TouchOverlay_FingerUp(unsigned finger,bool cancelled);
+bool TouchOverlay_FingerHeld(w3r_finger_id finger);
+void TouchOverlay_FingerDown(w3r_finger_id finger,float nx,float ny);
+void TouchOverlay_FingerMove(w3r_finger_id finger,float nx,float ny);
+void TouchOverlay_FingerUp(w3r_finger_id finger,bool cancelled);
 void TouchOverlay_ClearAll(void);
 bool TouchOverlay_Visible(void);
 /* Applies movement/fire/use/run to the shared virtual input state. */

@@ -77,7 +77,7 @@ Close with: Implement and independently compare DOS entry fizzle before claiming
 
 Revive clips to the active viewport; DOS FizzleFade accepts x==width/y==height and can overdraw border pixels.
 
-Source/implementation: [FizzleFade](../WOLFSRC/ID_VH.C#L462); [Died](../src/engine/WL_PLAY.c#L81)
+Source/implementation: [FizzleFade](../WOLFSRC/ID_VH.C#L462); [Died](../src/engine/WL_PLAY.c#L95)
 
 Rows: death-fizzle.
 
@@ -87,7 +87,7 @@ Close with: Retain safe clipping as an intentional difference unless a bounded c
 
 Six versioned atomic native saves and separate score/config files replace DOS ten-slot formats. Native I/O/error and disk-flip phases differ.
 
-Source/implementation: [CP_LoadGame](../WOLFSRC/WL_MENU.C#L69); [GameRestoreClock](../src/engine/WL_PLAY.c#L236)
+Source/implementation: [CP_LoadGame](../WOLFSRC/WL_MENU.C#L69); [GameRestoreClock](../src/engine/WL_PLAY.c#L260)
 
 Rows: save-panel, load-panel, menu-save, menu-load, save-work, load-work, ordinary-load-setup, save-return, save-cancel, load-cancel, quicksave, quickload-confirm, quickload-yes, quick-resume, storage-error, name-save, asset-error, error-menu, save-cancel-game, load-cancel-game, preload-error, save-error.
 
@@ -97,7 +97,7 @@ Close with: Document compatibility boundary; keep corruption, atomic failure and
 
 No ISA/gameport/EMS/XMS detection, BIOS text mode, controller calibration or DOS timing/cache debug emulation. Native display/binding panels and startup plumbing differ.
 
-Source/implementation: [IntroScreen](../WOLFSRC/WL_MENU.C#L2882); [DemoLoopStartupDevices](../src/engine/WL_MAIN.c#L26)
+Source/implementation: [IntroScreen](../WOLFSRC/WL_MENU.C#L2882); [DemoLoopStartupDevices](../src/engine/WL_MAIN.c#L29)
 
 Rows: startup, quit-yes, panel-controls, return-controls, panel-display, return-display, panel-boss, return-boss, jukebox, debug-warp, cheat-message, game-controls, controls-game, game-boss, boss-game, window-close.
 
@@ -107,7 +107,7 @@ Close with: Document unsupported hardware/editions and verify actual native devi
 
 Quit-message selection uses separate native UI entropy, preserving gameplay/demo RNG rather than consuming original US_RndT.
 
-Source/implementation: [CP_Quit](../WOLFSRC/WL_MENU.C#L492); [QuitMessage](../src/engine/WL_MAIN.c#L35)
+Source/implementation: [CP_Quit](../WOLFSRC/WL_MENU.C#L492); [QuitMessage](../src/engine/WL_MAIN.c#L39)
 
 Rows: quit-menu, quit-game.
 
@@ -117,7 +117,7 @@ Close with: Retain intentional separation and test original saying selection pre
 
 The current wide-accumulator ×4 FM gain, synth and native volume controls are not calibrated against physical OPL/Sound Blaster output. Scheduling/priority tests do not establish loudness parity. DOS UpdateFace skips RNG while GETGATLINGSND is playing; the native engine intentionally retains audio-independent face/RNG updates. The four reference demos use DOS sound off. DOS Died also calls SD_WaitSoundDone after acknowledgement; native death has no separate sound-completion gate. The existing fizzle/wait usually outlasts the effect, but early acknowledgement versus FM completion is not independently verified.
 
-Source/implementation: [CP_Sound](../WOLFSRC/WL_MENU.C#L67); [BeginSoundSettings](../src/engine/WL_MENU.c#L246)
+Source/implementation: [CP_Sound](../WOLFSRC/WL_MENU.C#L67); [BeginSoundSettings](../src/engine/WL_MENU.c#L286)
 
 Rows: death-ack, panel-sound, return-sound, game-sound, sound-game.
 
@@ -137,7 +137,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Owned 320×200 sign-on; actual mouse/audio capability lights.
 - **Sound/music:** Silent sign-on.
 - **Input/state:** Fresh key acknowledges; M enters jukebox.
-- **Revive:** [DemoLoopStartupDevices](../src/engine/WL_MAIN.c#L26); [DemoLoopSignon](../src/engine/WL_MAIN.c#L154)
+- **Revive:** [DemoLoopStartupDevices](../src/engine/WL_MAIN.c#L29); [DemoLoopSignon](../src/engine/WL_MAIN.c#L176)
 - **Regression evidence:** [signon](#signon). Open findings: hardware, presentation.
 
 #### signon-ack: signon → rating
@@ -150,7 +150,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Original Working prompt then PG13 at (216,110).
 - **Sound/music:** Title music 7 begins on rating/title boundary.
 - **Input/state:** Clear acknowledging input.
-- **Revive:** [SignonPrompt](../src/engine/WL_MAIN.c#L142); [DemoLoopIntro](../src/engine/WL_MAIN.c#L180)
+- **Revive:** [SignonPrompt](../src/engine/WL_MAIN.c#L164); [DemoLoopIntro](../src/engine/WL_MAIN.c#L202)
 - **Regression evidence:** [signon](#signon). Open findings: presentation.
 
 ### Attract
@@ -165,7 +165,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** PG13 to TITLEPIC.
 - **Sound/music:** Track 7.
 - **Input/state:** Fresh input skips rating.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [signon](#signon). Open findings: presentation.
 
 #### title-credits: title → credits
@@ -178,7 +178,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** TITLEPIC → CREDITSPIC
 - **Sound/music:** Title/score/level tracks selected at boundaries.
 - **Input/state:** Any fresh key/click opens menu.
-- **Revive:** [ChangeScreen](../src/engine/WL_MAIN.c#L66); [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [ChangeScreen](../src/engine/WL_MAIN.c#L82); [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [demo](#demo). Open findings: presentation.
 
 #### credits-scores: credits → attract-scores
@@ -191,7 +191,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** CREDITSPIC → HIGHSCORESPIC
 - **Sound/music:** Title/score/level tracks selected at boundaries.
 - **Input/state:** Any fresh key/click opens menu.
-- **Revive:** [ChangeScreen](../src/engine/WL_MAIN.c#L66); [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [ChangeScreen](../src/engine/WL_MAIN.c#L82); [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [demo](#demo). Open findings: presentation.
 
 #### scores-demo: attract-scores → demo
@@ -204,7 +204,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Scores → original demo overlay
 - **Sound/music:** Title/score/level tracks selected at boundaries.
 - **Input/state:** Any fresh key/click opens menu.
-- **Revive:** [ChangeScreen](../src/engine/WL_MAIN.c#L66); [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [ChangeScreen](../src/engine/WL_MAIN.c#L82); [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [demo](#demo). Open findings: presentation.
 
 #### demo-title: demo → title
@@ -217,7 +217,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Game → TITLEPIC.
 - **Sound/music:** Stop level music; title music.
 - **Input/state:** Demo commands isolated from live bindings.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [demo](#demo). Open findings: presentation.
 
 #### title-menu: title → menu
@@ -230,7 +230,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Original control-panel artwork.
 - **Sound/music:** Menu track 14.
 - **Input/state:** Abort demo and release its game resources.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [classic](#classic), [demo](#demo). Open findings: presentation.
 
 #### credits-menu: credits → menu
@@ -243,7 +243,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Original control-panel artwork.
 - **Sound/music:** Menu track 14.
 - **Input/state:** Abort demo and release its game resources.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [classic](#classic), [demo](#demo). Open findings: presentation.
 
 #### attract-scores-menu: attract-scores → menu
@@ -256,7 +256,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Original control-panel artwork.
 - **Sound/music:** Menu track 14.
 - **Input/state:** Abort demo and release its game resources.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [classic](#classic), [demo](#demo). Open findings: presentation.
 
 #### demo-menu: demo → menu
@@ -269,7 +269,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Original control-panel artwork.
 - **Sound/music:** Menu track 14.
 - **Input/state:** Abort demo and release its game resources.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [classic](#classic), [demo](#demo). Open findings: presentation.
 
 ### New game
@@ -284,7 +284,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Episode artwork and six rows.
 - **Sound/music:** Menu selection sound.
 - **Input/state:** Fresh arrows/hotkeys/Enter/Space; Escape returns; clear pending gameplay input.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301); [DrawNewSelection](../src/engine/WL_MENU.c#L160)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330); [DrawNewSelection](../src/engine/WL_MENU.c#L190)
 - **Regression evidence:** [classic](#classic). Open findings: presentation.
 
 #### episode-difficulty: episode → difficulty
@@ -297,7 +297,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Difficulty artwork/BJ faces.
 - **Sound/music:** Menu sounds.
 - **Input/state:** Fresh arrows/hotkeys/Enter/Space; Escape returns; clear pending gameplay input.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [classic](#classic). Open findings: presentation.
 
 #### episode-replace: episode → replace-confirm
@@ -310,7 +310,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** CURGAME message and blinking cursor.
 - **Sound/music:** ESCPRESSEDSND / SHOOTSND by confirmation.
 - **Input/state:** Y/N/Escape; gameplay frozen.
-- **Revive:** [QuickDialog](../src/engine/WL_MAIN.c#L193)
+- **Revive:** [QuickDialog](../src/engine/WL_MAIN.c#L215)
 - **Regression evidence:** [classic](#classic), [dos-pixels](#dos-pixels). Open findings: presentation.
 
 #### replace-yes: replace-confirm → difficulty
@@ -323,7 +323,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Restore destination selection.
 - **Sound/music:** Confirmation sounds.
 - **Input/state:** Keep quick slot until difficulty accepted.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [classic](#classic). Open findings: presentation.
 
 #### replace-no: replace-confirm → menu
@@ -336,7 +336,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Restore destination selection.
 - **Sound/music:** Confirmation sounds.
 - **Input/state:** Keep quick slot until difficulty accepted.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [classic](#classic). Open findings: presentation.
 
 #### difficulty-setup: difficulty → setup
@@ -349,7 +349,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Play border, status bar, first floor.
 - **Sound/music:** Start level music.
 - **Input/state:** Reset quick slot and input.
-- **Revive:** [ChangeScreen](../src/engine/WL_MAIN.c#L66); [GameStartSelected](../src/engine/WL_PLAY.c#L52)
+- **Revive:** [ChangeScreen](../src/engine/WL_MAIN.c#L82); [GameStartSelected](../src/engine/WL_PLAY.c#L54)
 - **Regression evidence:** [campaign](#campaign), [classic](#classic). Open findings: presentation.
 
 #### episode-back: episode → menu
@@ -362,7 +362,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Restore parent artwork.
 - **Sound/music:** Escape sound.
 - **Input/state:** Fresh arrows/hotkeys/Enter/Space; Escape returns; clear pending gameplay input.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [classic](#classic). Open findings: presentation.
 
 #### difficulty-back: difficulty → episode
@@ -375,7 +375,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Restore parent artwork.
 - **Sound/music:** Escape sound.
 - **Input/state:** Fresh arrows/hotkeys/Enter/Space; Escape returns; clear pending gameplay input.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [classic](#classic). Open findings: presentation.
 
 ### Loading
@@ -429,7 +429,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Current viewport/HUD, Enhanced geometry fixed before visible frame.
 - **Sound/music:** Level track.
 - **Input/state:** Clear keys; reset simulation clock before control capture.
-- **Revive:** [StepPreloadGraphics](../src/engine/WL_INTER.c#L252); [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepPreloadGraphics](../src/engine/WL_INTER.c#L252); [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [loading](#loading). Open findings: entry-fizzle, presentation.
 
 ### Pause
@@ -444,7 +444,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** PAUSEDPIC at (128,64) over game.
 - **Sound/music:** SD_MusicOff; native preserves stream position.
 - **Input/state:** Fresh acknowledgement only.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [classic](#classic), [dos-pixels](#dos-pixels). Open findings: presentation.
 
 #### pause-game: pause → gameplay
@@ -457,7 +457,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Redraw game without overlay.
 - **Sound/music:** Restore prior paused state.
 - **Input/state:** Clear ack and held input.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [classic](#classic). Open findings: presentation.
 
 #### game-menu: gameplay → menu
@@ -470,7 +470,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Original menu on 4:3 interface canvas.
 - **Sound/music:** Menu track.
 - **Input/state:** Freeze gameplay; clear input.
-- **Revive:** [Transition](../src/engine/WL_MAIN.c#L121)
+- **Revive:** [Transition](../src/engine/WL_MAIN.c#L142)
 - **Regression evidence:** [classic](#classic). Open findings: presentation.
 
 #### menu-game: menu → gameplay
@@ -483,7 +483,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Restore viewport/HUD.
 - **Sound/music:** Restore level track.
 - **Input/state:** Reset simulation clock.
-- **Revive:** [ChangeScreen](../src/engine/WL_MAIN.c#L66)
+- **Revive:** [ChangeScreen](../src/engine/WL_MAIN.c#L82)
 - **Regression evidence:** [classic](#classic). Open findings: presentation.
 
 ### Storage
@@ -498,7 +498,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Original Saving/Loading slot artwork with six portable slots.
 - **Sound/music:** Menu music/cursor sounds.
 - **Input/state:** Saving restricted to living playable game.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [save](#save), [classic](#classic). Open findings: storage, presentation.
 
 #### load-panel: gameplay → load
@@ -511,7 +511,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Original Saving/Loading slot artwork with six portable slots.
 - **Sound/music:** Menu music/cursor sounds.
 - **Input/state:** Saving restricted to living playable game.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [save](#save), [classic](#classic). Open findings: storage, presentation.
 
 #### menu-save: menu → save
@@ -524,7 +524,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Original Saving/Loading slot artwork with six portable slots.
 - **Sound/music:** Menu music/cursor sounds.
 - **Input/state:** Saving restricted to living playable game.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [save](#save), [classic](#classic). Open findings: storage, presentation.
 
 #### menu-load: menu → load
@@ -537,7 +537,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Original Saving/Loading slot artwork with six portable slots.
 - **Sound/music:** Menu music/cursor sounds.
 - **Input/state:** Saving restricted to living playable game.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [save](#save), [classic](#classic). Open findings: storage, presentation.
 
 #### save-work: save → disk
@@ -576,7 +576,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Retain saved game and current display settings.
 - **Sound/music:** Restore saved logical digi mode and level track.
 - **Input/state:** Clear input; no gameplay advance.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301); [GameRestoreClock](../src/engine/WL_PLAY.c#L236)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330); [GameRestoreClock](../src/engine/WL_PLAY.c#L260)
 - **Regression evidence:** [save](#save), [loading](#loading). Open findings: storage, presentation.
 
 #### save-return: disk → gameplay
@@ -589,7 +589,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Redraw game and border.
 - **Sound/music:** Level track.
 - **Input/state:** No reused save key.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [save](#save), [classic](#classic). Open findings: storage, presentation.
 
 #### save-cancel: save → menu
@@ -602,7 +602,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Restore caller; F-key caller returns directly to gameplay.
 - **Sound/music:** Escape sound.
 - **Input/state:** No slot established on cancel.
-- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L189)
+- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L211)
 - **Regression evidence:** [classic](#classic), [save](#save). Open findings: storage, presentation.
 
 #### load-cancel: load → menu
@@ -615,7 +615,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Restore caller; F-key caller returns directly to gameplay.
 - **Sound/music:** Escape sound.
 - **Input/state:** No slot established on cancel.
-- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L189)
+- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L211)
 - **Regression evidence:** [classic](#classic), [save](#save). Open findings: storage, presentation.
 
 #### quicksave: gameplay → quick-disk
@@ -628,7 +628,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Saving activity window.
 - **Sound/music:** Effects; no gameplay advancement.
 - **Input/state:** First-use F8 opens ordinary selection instead.
-- **Revive:** [QuickSave](../src/engine/WL_MAIN.c#L215)
+- **Revive:** [QuickSave](../src/engine/WL_MAIN.c#L237)
 - **Regression evidence:** [classic](#classic), [interface](#interface). Open findings: storage, presentation.
 
 #### quickload-confirm: gameplay → quick-confirm
@@ -641,7 +641,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Named quickload message in 160-pixel area.
 - **Sound/music:** Confirmation effects.
 - **Input/state:** Y/N/Escape; invalid slot opens ordinary selection.
-- **Revive:** [QuickDialog](../src/engine/WL_MAIN.c#L193)
+- **Revive:** [QuickDialog](../src/engine/WL_MAIN.c#L215)
 - **Regression evidence:** [classic](#classic). Open findings: storage, presentation.
 
 #### quickload-yes: quick-confirm → quick-disk
@@ -654,7 +654,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Loading disk artwork.
 - **Sound/music:** Restore level music.
 - **Input/state:** Revalidate file at load time.
-- **Revive:** [QuickActivity](../src/engine/WL_MAIN.c#L209)
+- **Revive:** [QuickActivity](../src/engine/WL_MAIN.c#L231)
 - **Regression evidence:** [classic](#classic), [save](#save). Open findings: storage, presentation.
 
 #### quickload-no: quick-confirm → gameplay
@@ -667,7 +667,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Restore gameplay.
 - **Sound/music:** Level track.
 - **Input/state:** Preserve active game.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [classic](#classic). Open findings: presentation.
 
 #### quick-resume: quick-disk → gameplay
@@ -680,7 +680,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Restore border/game; no Get Psyched.
 - **Sound/music:** Level track.
 - **Input/state:** No simulation during disk phases.
-- **Revive:** [GamePreloadConsumed](../src/engine/WL_MAIN.c#L449)
+- **Revive:** [GamePreloadConsumed](../src/engine/WL_MAIN.c#L514)
 - **Regression evidence:** [classic](#classic). Open findings: storage, presentation.
 
 #### storage-error: quick-disk → message
@@ -693,7 +693,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Native explanatory error message.
 - **Sound/music:** No new game sound.
 - **Input/state:** Retain active game, file and rankings where supported.
-- **Revive:** [QuickDialog](../src/engine/WL_MAIN.c#L193)
+- **Revive:** [QuickDialog](../src/engine/WL_MAIN.c#L215)
 - **Regression evidence:** [save](#save), [classic](#classic). Open findings: storage.
 
 #### message-return: message → gameplay
@@ -706,7 +706,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Redraw game.
 - **Sound/music:** Restore level track.
 - **Input/state:** Consume acknowledgement.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [classic](#classic). Open findings: presentation.
 
 ### Death
@@ -721,7 +721,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Held weapon sentinel -1; retain HUD weapon icon.
 - **Sound/music:** Stop music; PLAYERDEATHSND.
 - **Input/state:** Turn/fizzle input discarded.
-- **Revive:** [Died](../src/engine/WL_PLAY.c#L81)
+- **Revive:** [Died](../src/engine/WL_PLAY.c#L95)
 - **Regression evidence:** [death](#death), [classic](#classic). Open findings: presentation.
 
 #### death-fizzle: death-turn → red-fizzle
@@ -734,7 +734,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Index 4 with 17-bit polynomial.
 - **Sound/music:** Death sound continues.
 - **Input/state:** Unabortable fizzle.
-- **Revive:** [Died](../src/engine/WL_PLAY.c#L81)
+- **Revive:** [Died](../src/engine/WL_PLAY.c#L95)
 - **Regression evidence:** [death](#death). Open findings: fizzle-clip, presentation.
 
 #### death-ack: red-fizzle → death-ack
@@ -747,7 +747,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Red viewport/HUD retained.
 - **Sound/music:** Death sound continues; sound-enabled continuation timing has not received an executed-DOS comparison.
 - **Input/state:** Clear turn/fizzle presses.
-- **Revive:** [Died](../src/engine/WL_PLAY.c#L81)
+- **Revive:** [Died](../src/engine/WL_PLAY.c#L95)
 - **Regression evidence:** [death](#death). Open findings: presentation, audio.
 
 #### death-restart: death-ack → restart
@@ -760,7 +760,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Pistol, 100 health, STARTAMMO, no keys; entry score.
 - **Sound/music:** Restart level track.
 - **Input/state:** Clear held/ack input.
-- **Revive:** [Died](../src/engine/WL_PLAY.c#L81)
+- **Revive:** [Died](../src/engine/WL_PLAY.c#L95)
 - **Regression evidence:** [death](#death), [campaign](#campaign). Open findings: presentation.
 
 #### restart-reveal: restart → gameplay
@@ -773,7 +773,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Original play border/HUD.
 - **Sound/music:** Level track.
 - **Input/state:** Rebase clock.
-- **Revive:** [Died](../src/engine/WL_PLAY.c#L81)
+- **Revive:** [Died](../src/engine/WL_PLAY.c#L95)
 - **Regression evidence:** [death](#death). Open findings: entry-fizzle, presentation.
 
 #### death-final: death-ack → qualification
@@ -786,7 +786,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** No Game Over card in this DOS source.
 - **Sound/music:** Score music 23.
 - **Input/state:** Clear input.
-- **Revive:** [HighScores_Insert](../src/engine/WL_MAIN.c#L379)
+- **Revive:** [HighScores_Insert](../src/engine/WL_MAIN.c#L415)
 - **Regression evidence:** [classic](#classic), [scores](#scores). Open findings: presentation.
 
 ### Progression
@@ -801,7 +801,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Original floor completed, ratios, bonus and BJ breathing.
 - **Sound/music:** Completion music/effects.
 - **Input/state:** First press skips counts; separate press continues.
-- **Revive:** [GameStep](../src/engine/WL_PLAY.c#L98); [StartLevelIntermission](../src/engine/WL_INTER.c#L167)
+- **Revive:** [GameStep](../src/engine/WL_PLAY.c#L112); [StartLevelIntermission](../src/engine/WL_INTER.c#L167)
 - **Regression evidence:** [campaign](#campaign). Open findings: presentation.
 
 #### secret-completion: gameplay → secret-completion
@@ -814,7 +814,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Normal-floor completion before secret routing.
 - **Sound/music:** Completion music/effects.
 - **Input/state:** Separate continuation acknowledgement.
-- **Revive:** [GameStep](../src/engine/WL_PLAY.c#L98)
+- **Revive:** [GameStep](../src/engine/WL_PLAY.c#L112)
 - **Regression evidence:** [campaign](#campaign), [loading](#loading). Open findings: presentation.
 
 #### next-setup: completion → setup
@@ -827,7 +827,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Next floor; retain inventory, reset keys.
 - **Sound/music:** Next floor music.
 - **Input/state:** Clear ack.
-- **Revive:** [GameStep](../src/engine/WL_PLAY.c#L98)
+- **Revive:** [GameStep](../src/engine/WL_PLAY.c#L112)
 - **Regression evidence:** [campaign](#campaign), [loading](#loading). Open findings: presentation.
 
 #### secret-entry: secret-completion → setup
@@ -840,7 +840,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Route to floor 9 (zero based).
 - **Sound/music:** Secret floor track.
 - **Input/state:** No input carry.
-- **Revive:** [GameStep](../src/engine/WL_PLAY.c#L98)
+- **Revive:** [GameStep](../src/engine/WL_PLAY.c#L112)
 - **Regression evidence:** [campaign](#campaign), [loading](#loading). Open findings: presentation.
 
 #### secret-return: completion → setup
@@ -853,7 +853,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Secret floor completed card and 15000 bonus.
 - **Sound/music:** Destination track.
 - **Input/state:** Separate acknowledgement.
-- **Revive:** [GameStep](../src/engine/WL_PLAY.c#L98)
+- **Revive:** [GameStep](../src/engine/WL_PLAY.c#L112)
 - **Regression evidence:** [campaign](#campaign), [loading](#loading). Open findings: presentation.
 
 ### Victory
@@ -868,7 +868,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** BJ run/jump or boss death-camera/replay by episode.
 - **Sound/music:** Boss effects and victory track.
 - **Input/state:** No save during cinematic.
-- **Revive:** [DeathCameraActive](../src/engine/WL_VICTORY.c#L37); [GameStep](../src/engine/WL_PLAY.c#L98)
+- **Revive:** [DeathCameraActive](../src/engine/WL_VICTORY.c#L37); [GameStep](../src/engine/WL_PLAY.c#L112)
 - **Regression evidence:** [finale](#finale). Open findings: presentation.
 
 #### victory-stats: boss-replay → victory
@@ -881,7 +881,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** YOU WIN, eight-floor averages/time/code and HUD.
 - **Sound/music:** Victory track.
 - **Input/state:** Fresh acknowledgement.
-- **Revive:** [DrawVictory](../src/engine/WL_INTER.c#L104); [GameStep](../src/engine/WL_PLAY.c#L98)
+- **Revive:** [DrawVictory](../src/engine/WL_INTER.c#L104); [GameStep](../src/engine/WL_PLAY.c#L112)
 - **Regression evidence:** [finale](#finale). Open findings: presentation.
 
 #### victory-article: victory → article
@@ -907,7 +907,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Original high-score panel.
 - **Sound/music:** Score music 23.
 - **Input/state:** Clear article input.
-- **Revive:** [StepEndText](../src/engine/WL_TEXT.c#L128); [HighScores_Insert](../src/engine/WL_MAIN.c#L379)
+- **Revive:** [StepEndText](../src/engine/WL_TEXT.c#L128); [HighScores_Insert](../src/engine/WL_MAIN.c#L415)
 - **Regression evidence:** [finale](#finale), [scores](#scores). Open findings: presentation.
 
 ### High scores
@@ -922,7 +922,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Seven-entry table, blank inserted name and I-bar.
 - **Sound/music:** Score track.
 - **Input/state:** 57-character / 100-pixel pre-insertion limits; Enter/Escape.
-- **Revive:** [ChangeScreen](../src/engine/WL_MAIN.c#L66); [HighScores_Insert](../src/engine/WL_HIGHSCORES.c#L74)
+- **Revive:** [ChangeScreen](../src/engine/WL_MAIN.c#L82); [HighScores_Insert](../src/engine/WL_HIGHSCORES.c#L74)
 - **Regression evidence:** [scores](#scores). Open findings: presentation.
 
 #### not-qualified: qualification → results
@@ -935,7 +935,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Seven-entry table.
 - **Sound/music:** Score track.
 - **Input/state:** Any fresh key continues.
-- **Revive:** [ChangeScreen](../src/engine/WL_MAIN.c#L66)
+- **Revive:** [ChangeScreen](../src/engine/WL_MAIN.c#L82)
 - **Regression evidence:** [scores](#scores), [classic](#classic). Open findings: presentation.
 
 #### name-save: name-entry → title
@@ -948,7 +948,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Title after entry; Escape keeps inserted blank name.
 - **Sound/music:** Title track.
 - **Input/state:** Atomic native persistence; failure retains session rankings and reports message.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301); [HighScores_Save](../src/engine/WL_HIGHSCORES.c#L62)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330); [HighScores_Save](../src/engine/WL_HIGHSCORES.c#L62)
 - **Regression evidence:** [scores](#scores). Open findings: storage, presentation.
 
 #### results-title: results → title
@@ -961,7 +961,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Title/attract cycle.
 - **Sound/music:** Title track.
 - **Input/state:** Consume acknowledgement.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [scores](#scores), [classic](#classic). Open findings: presentation.
 
 ### Quit
@@ -976,7 +976,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Nine original sayings; WindowH 200 menu / 160 gameplay.
 - **Sound/music:** Confirmation sound.
 - **Input/state:** Y/N/Escape, keyboard only; separate UI entropy protects gameplay RNG.
-- **Revive:** [QuitMessage](../src/engine/WL_MAIN.c#L35); [QuickDialog](../src/engine/WL_MAIN.c#L193)
+- **Revive:** [QuitMessage](../src/engine/WL_MAIN.c#L39); [QuickDialog](../src/engine/WL_MAIN.c#L215)
 - **Regression evidence:** [classic](#classic), [dos-pixels](#dos-pixels). Open findings: ui-rng, presentation.
 
 #### quit-game: gameplay → quit-confirm
@@ -989,7 +989,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Nine original sayings; WindowH 200 menu / 160 gameplay.
 - **Sound/music:** Confirmation sound.
 - **Input/state:** Y/N/Escape, keyboard only; separate UI entropy protects gameplay RNG.
-- **Revive:** [QuitMessage](../src/engine/WL_MAIN.c#L35); [QuickDialog](../src/engine/WL_MAIN.c#L193)
+- **Revive:** [QuitMessage](../src/engine/WL_MAIN.c#L39); [QuickDialog](../src/engine/WL_MAIN.c#L215)
 - **Regression evidence:** [classic](#classic), [dos-pixels](#dos-pixels). Open findings: ui-rng, presentation.
 
 #### quit-no: quit-confirm → menu
@@ -1002,7 +1002,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Restore menu; F10 caller restores gameplay.
 - **Sound/music:** Menu or level track.
 - **Input/state:** Consume answer.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [classic](#classic). Open findings: presentation.
 
 #### quit-yes: quit-confirm → exit
@@ -1015,7 +1015,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Menu dark-red fade then SDL shutdown.
 - **Sound/music:** Stop music and sound before fade.
 - **Input/state:** No reused key; window close exits directly.
-- **Revive:** [Transition](../src/engine/WL_MAIN.c#L121)
+- **Revive:** [Transition](../src/engine/WL_MAIN.c#L142)
 - **Regression evidence:** [classic](#classic). Open findings: hardware, presentation.
 
 ### Other panels
@@ -1030,7 +1030,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Original sound labels plus independent native volumes
 - **Sound/music:** Menu effects; boss key mutes music.
 - **Input/state:** Fresh arrows/hotkeys/Enter/Space; Escape returns; clear pending gameplay input.
-- **Revive:** [BeginSoundSettings](../src/engine/WL_MENU.c#L246)
+- **Revive:** [BeginSoundSettings](../src/engine/WL_MENU.c#L286)
 - **Regression evidence:** [audio](#audio). Open findings: audio, presentation.
 
 #### return-sound: sound → menu
@@ -1043,7 +1043,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Restore caller.
 - **Sound/music:** Restore caller track.
 - **Input/state:** Fresh arrows/hotkeys/Enter/Space; Escape returns; clear pending gameplay input.
-- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L189)
+- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L211)
 - **Regression evidence:** [audio](#audio). Open findings: audio, presentation.
 
 #### panel-controls: menu → controls
@@ -1056,7 +1056,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Classic/Modern bindings and mouse settings
 - **Sound/music:** Menu effects; boss key mutes music.
 - **Input/state:** Fresh arrows/hotkeys/Enter/Space; Escape returns; clear pending gameplay input.
-- **Revive:** [BeginControlsMenu](../src/engine/WL_CONTROLS_MENU.c#L99)
+- **Revive:** [BeginControlsMenu](../src/engine/WL_CONTROLS_MENU.c#L110)
 - **Regression evidence:** [interface](#interface). Open findings: hardware.
 
 #### return-controls: controls → menu
@@ -1069,7 +1069,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Restore caller.
 - **Sound/music:** Restore caller track.
 - **Input/state:** Fresh arrows/hotkeys/Enter/Space; Escape returns; clear pending gameplay input.
-- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L189)
+- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L211)
 - **Regression evidence:** [interface](#interface). Open findings: hardware.
 
 #### panel-display: controls → display
@@ -1095,7 +1095,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Restore caller.
 - **Sound/music:** Restore caller track.
 - **Input/state:** Fresh arrows/hotkeys/Enter/Space; Escape returns; clear pending gameplay input.
-- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L189)
+- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L211)
 - **Regression evidence:** [loading](#loading). Open findings: hardware.
 
 #### panel-view: menu → view
@@ -1121,7 +1121,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Restore caller.
 - **Sound/music:** Restore caller track.
 - **Input/state:** Fresh arrows/hotkeys/Enter/Space; Escape returns; clear pending gameplay input.
-- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L189)
+- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L211)
 - **Regression evidence:** [classic](#classic). Open findings: presentation.
 
 #### panel-boss: menu → boss
@@ -1134,7 +1134,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** GOODTIMES C> rendered using game font
 - **Sound/music:** Menu effects; boss key mutes music.
 - **Input/state:** Fresh arrows/hotkeys/Enter/Space; Escape returns; clear pending gameplay input.
-- **Revive:** [ChangeScreen](../src/engine/WL_MAIN.c#L66)
+- **Revive:** [ChangeScreen](../src/engine/WL_MAIN.c#L82)
 - **Regression evidence:** [classic](#classic). Open findings: hardware.
 
 #### return-boss: boss → menu
@@ -1147,7 +1147,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Restore caller.
 - **Sound/music:** Restore caller track.
 - **Input/state:** Fresh arrows/hotkeys/Enter/Space; Escape returns; clear pending gameplay input.
-- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L189)
+- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L211)
 - **Regression evidence:** [classic](#classic). Open findings: hardware.
 
 ### Optional routes
@@ -1162,7 +1162,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Robert’s Jukebox, three six-song banks.
 - **Sound/music:** 18 original track indices.
 - **Input/state:** Monotonic bank choice replaces DOS time.
-- **Revive:** [DemoLoopJukebox](../src/engine/WL_MAIN.c#L249)
+- **Revive:** [DemoLoopJukebox](../src/engine/WL_MAIN.c#L278)
 - **Regression evidence:** [hidden](#hidden). Open findings: hardware, presentation.
 
 #### jukebox-return: jukebox → title
@@ -1175,7 +1175,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Title.
 - **Sound/music:** Title music.
 - **Input/state:** Clear input.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [hidden](#hidden). Open findings: presentation.
 
 #### debug-warp: gameplay → warp
@@ -1188,7 +1188,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Original warp prompt.
 - **Sound/music:** Current level track.
 - **Input/state:** Validate floors 1–10; Escape cancels.
-- **Revive:** [HiddenKeys](../src/engine/WL_MAIN.c#L256)
+- **Revive:** [HiddenKeys](../src/engine/WL_MAIN.c#L285)
 - **Regression evidence:** [hidden](#hidden). Open findings: hardware.
 
 #### warp-setup: warp → setup
@@ -1201,7 +1201,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Ordinary level setup and Get Psyched.
 - **Sound/music:** Destination track.
 - **Input/state:** Clear input.
-- **Revive:** [GameWarp](../src/engine/WL_PLAY.c#L71)
+- **Revive:** [GameWarp](../src/engine/WL_PLAY.c#L85)
 - **Regression evidence:** [hidden](#hidden), [loading](#loading). Open findings: presentation.
 
 #### cheat-message: gameplay → message
@@ -1214,7 +1214,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Original cheat/debug text.
 - **Sound/music:** Current track.
 - **Input/state:** MLI clears score, supplies health/ammo/keys/chaingun.
-- **Revive:** [HiddenKeys](../src/engine/WL_MAIN.c#L256)
+- **Revive:** [HiddenKeys](../src/engine/WL_MAIN.c#L285)
 - **Regression evidence:** [hidden](#hidden). Open findings: hardware.
 
 ### Errors
@@ -1229,7 +1229,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Native readable error.
 - **Sound/music:** Stop level music/effects.
 - **Input/state:** Fresh key to menu.
-- **Revive:** [GameError](../src/engine/WL_MAIN.c#L53)
+- **Revive:** [GameError](../src/engine/WL_MAIN.c#L69)
 - **Regression evidence:** [save](#save). Open findings: storage.
 
 #### error-menu: error → menu
@@ -1242,7 +1242,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Control panel.
 - **Sound/music:** Menu track.
 - **Input/state:** Consume error acknowledgement.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [classic](#classic). Open findings: storage.
 
 ### High scores
@@ -1257,7 +1257,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** CREDITSPIC → HIGHSCORESPIC
 - **Sound/music:** Title/score/level tracks selected at boundaries.
 - **Input/state:** Fresh key returns to main menu.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [classic](#classic), [scores](#scores). Open findings: presentation.
 
 #### scores-menu: scores → menu
@@ -1270,7 +1270,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Title/attract cycle.
 - **Sound/music:** Title track.
 - **Input/state:** Consume acknowledgement.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [scores](#scores), [classic](#classic). Open findings: presentation.
 
 ### Pause
@@ -1285,7 +1285,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Original TITLEPIC and restarted attract cycle.
 - **Sound/music:** Title track 7.
 - **Input/state:** Clear selection input.
-- **Revive:** [ChangeScreen](../src/engine/WL_MAIN.c#L66)
+- **Revive:** [ChangeScreen](../src/engine/WL_MAIN.c#L82)
 - **Regression evidence:** [classic](#classic). Open findings: presentation.
 
 ### Other panels
@@ -1300,7 +1300,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Original sound labels plus independent native volumes
 - **Sound/music:** Menu effects; boss key mutes music.
 - **Input/state:** Fresh arrows/hotkeys/Enter/Space; Escape returns; clear pending gameplay input.
-- **Revive:** [BeginSoundSettings](../src/engine/WL_MENU.c#L246)
+- **Revive:** [BeginSoundSettings](../src/engine/WL_MENU.c#L286)
 - **Regression evidence:** [audio](#audio). Open findings: audio, presentation.
 
 #### sound-game: sound → gameplay
@@ -1313,7 +1313,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Restore caller.
 - **Sound/music:** Restore caller track.
 - **Input/state:** Rebase game clock and clear panel input.
-- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L189)
+- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L211)
 - **Regression evidence:** [audio](#audio). Open findings: audio, presentation.
 
 #### game-controls: gameplay → controls
@@ -1326,7 +1326,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Classic/Modern bindings and mouse settings
 - **Sound/music:** Menu effects; boss key mutes music.
 - **Input/state:** Fresh arrows/hotkeys/Enter/Space; Escape returns; clear pending gameplay input.
-- **Revive:** [BeginControlsMenu](../src/engine/WL_CONTROLS_MENU.c#L99)
+- **Revive:** [BeginControlsMenu](../src/engine/WL_CONTROLS_MENU.c#L110)
 - **Regression evidence:** [interface](#interface). Open findings: hardware.
 
 #### controls-game: controls → gameplay
@@ -1339,7 +1339,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Restore caller.
 - **Sound/music:** Restore caller track.
 - **Input/state:** Rebase game clock and clear panel input.
-- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L189)
+- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L211)
 - **Regression evidence:** [interface](#interface). Open findings: hardware.
 
 #### game-view: gameplay → view
@@ -1365,7 +1365,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Restore caller.
 - **Sound/music:** Restore caller track.
 - **Input/state:** Rebase game clock and clear panel input.
-- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L189)
+- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L211)
 - **Regression evidence:** [classic](#classic). Open findings: presentation.
 
 #### game-boss: gameplay → boss
@@ -1378,7 +1378,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** GOODTIMES C> rendered using game font
 - **Sound/music:** Menu effects; boss key mutes music.
 - **Input/state:** Fresh arrows/hotkeys/Enter/Space; Escape returns; clear pending gameplay input.
-- **Revive:** [ChangeScreen](../src/engine/WL_MAIN.c#L66)
+- **Revive:** [ChangeScreen](../src/engine/WL_MAIN.c#L82)
 - **Regression evidence:** [classic](#classic). Open findings: hardware.
 
 #### boss-game: boss → gameplay
@@ -1391,7 +1391,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Restore caller.
 - **Sound/music:** Restore caller track.
 - **Input/state:** Rebase game clock and clear panel input.
-- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L189)
+- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L211)
 - **Regression evidence:** [classic](#classic). Open findings: hardware.
 
 ### Storage
@@ -1406,7 +1406,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Restore caller; F-key caller returns directly to gameplay.
 - **Sound/music:** Escape sound.
 - **Input/state:** No slot established on cancel.
-- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L189)
+- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L211)
 - **Regression evidence:** [classic](#classic), [save](#save). Open findings: storage, presentation.
 
 #### load-cancel-game: load → gameplay
@@ -1419,7 +1419,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Restore caller; F-key caller returns directly to gameplay.
 - **Sound/music:** Escape sound.
 - **Input/state:** No slot established on cancel.
-- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L189)
+- **Revive:** [ReturnPanel](../src/engine/WL_MAIN.c#L211)
 - **Regression evidence:** [classic](#classic), [save](#save). Open findings: storage, presentation.
 
 ### Quit
@@ -1434,7 +1434,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Restore live game and border.
 - **Sound/music:** Level track.
 - **Input/state:** Consume answer.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [classic](#classic). Open findings: presentation.
 
 ### Death
@@ -1449,7 +1449,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Original ENDGAMESTR message and confirmation cursor.
 - **Sound/music:** Confirmation effects.
 - **Input/state:** Y/N/Escape; freeze active game.
-- **Revive:** [QuickDialog](../src/engine/WL_MAIN.c#L193)
+- **Revive:** [QuickDialog](../src/engine/WL_MAIN.c#L215)
 - **Regression evidence:** [classic](#classic). Open findings: presentation.
 
 #### end-menu: menu → end-confirm
@@ -1462,7 +1462,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Original ENDGAMESTR message and confirmation cursor.
 - **Sound/music:** Confirmation effects.
 - **Input/state:** Y/N/Escape; freeze active game.
-- **Revive:** [QuickDialog](../src/engine/WL_MAIN.c#L193)
+- **Revive:** [QuickDialog](../src/engine/WL_MAIN.c#L215)
 - **Regression evidence:** [classic](#classic). Open findings: presentation.
 
 #### end-yes: end-confirm → death-turn
@@ -1475,7 +1475,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Held weapon sentinel -1; retain HUD weapon icon.
 - **Sound/music:** Stop music; PLAYERDEATHSND.
 - **Input/state:** Set lives=0, ex_died; clear quick slot and answer input.
-- **Revive:** [Died](../src/engine/WL_PLAY.c#L81)
+- **Revive:** [Died](../src/engine/WL_PLAY.c#L95)
 - **Regression evidence:** [death](#death), [classic](#classic). Open findings: presentation.
 
 #### end-no: end-confirm → gameplay
@@ -1488,7 +1488,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Restore gameplay.
 - **Sound/music:** Level track.
 - **Input/state:** Preserve active game.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [classic](#classic). Open findings: presentation.
 
 #### end-no-menu: end-confirm → menu
@@ -1501,7 +1501,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Restore menu; F10 caller restores gameplay.
 - **Sound/music:** Menu or level track.
 - **Input/state:** Consume answer.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L301)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L330)
 - **Regression evidence:** [classic](#classic). Open findings: presentation.
 
 ### Errors
@@ -1516,7 +1516,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Native readable error.
 - **Sound/music:** Stop level music/effects.
 - **Input/state:** Fresh key to menu.
-- **Revive:** [GameError](../src/engine/WL_MAIN.c#L53)
+- **Revive:** [GameError](../src/engine/WL_MAIN.c#L69)
 - **Regression evidence:** [loading](#loading), [save](#save). Open findings: storage.
 
 ### Storage
@@ -1546,7 +1546,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** No additional screen.
 - **Sound/music:** Stop music and sound before fade.
 - **Input/state:** OS close exits directly from every presentation state.
-- **Revive:** [DemoLoopPrepareExit](../src/engine/WL_MAIN.c#L51)
+- **Revive:** [DemoLoopPrepareExit](../src/engine/WL_MAIN.c#L67)
 - **Regression evidence:** [classic](#classic). Open findings: hardware.
 
 ## Evidence register

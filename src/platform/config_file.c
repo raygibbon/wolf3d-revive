@@ -239,6 +239,7 @@ static void Apply(const record *records,unsigned count)
     touch.sensitivity=Number(Find(records,count,"touch","sensitivity"),touch.sensitivity,1,40);
     touch.invert=Bool(Find(records,count,"touch","invert_horizontal"),touch.invert);
     (void)TouchConfig_Set(&touch);
+    TouchOverlay_ClearAll();
 }
 config_result Config_Load(const char *dir)
 {

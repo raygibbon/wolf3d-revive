@@ -145,7 +145,7 @@ static void Game(void)
     Tap(SDL_SCANCODE_RIGHT);CHECK(Settings().width==960 && Settings().height==720);
     Tap(SDL_SCANCODE_ESCAPE);Step(21);CHECK(DemoLoopState()==UI_CONTROLS);
     Tap(SDL_SCANCODE_UP);Tap(SDL_SCANCODE_RETURN); /* DOS Customize controls -> modern options. */
-    for(unsigned n=0;n<6;++n) Tap(SDL_SCANCODE_DOWN);
+    for(unsigned n=0;n<7;++n) Tap(SDL_SCANCODE_DOWN); /* Touch overlay precedes Display settings */
     Tap(SDL_SCANCODE_RETURN);Step(21);CHECK(DemoLoopState()==UI_DISPLAY);Capture("display-settings");
     Tap(SDL_SCANCODE_RETURN);CHECK(Settings().fullscreen);Tap(SDL_SCANCODE_RETURN);CHECK(!Settings().fullscreen);
     Tap(SDL_SCANCODE_DOWN);Tap(SDL_SCANCODE_RETURN);CHECK(Settings().integer);
@@ -166,7 +166,7 @@ static void Game(void)
     MainItems.curpos=control;Tap(SDL_SCANCODE_RETURN);Step(21);
     Tap(SDL_SCANCODE_DOWN);if(CT_MouseEnabled()) Tap(SDL_SCANCODE_DOWN);
     Tap(SDL_SCANCODE_RETURN); /* DOS Customize controls -> modern options. */
-    for(unsigned n=0;n<6;++n) Tap(SDL_SCANCODE_DOWN);
+    for(unsigned n=0;n<7;++n) Tap(SDL_SCANCODE_DOWN); /* Touch overlay precedes Display settings */
     Tap(SDL_SCANCODE_RETURN);Step(21);CHECK(DemoLoopState()==UI_DISPLAY);
     time=gamestate.TimeCount;Step(70);CHECK(gamestate.TimeCount==time);
     Tap(SDL_SCANCODE_ESCAPE);Step(21);Tap(SDL_SCANCODE_ESCAPE);Step(21);Tap(SDL_SCANCODE_ESCAPE);Step(21);MainItems.curpos=backtodemo;Tap(SDL_SCANCODE_RETURN);Step(21);CHECK(IN_SDLCaptured());

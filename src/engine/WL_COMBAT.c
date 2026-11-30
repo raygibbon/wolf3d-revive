@@ -178,11 +178,37 @@ static const struct atkinf attackinfo[4][4]={
 };
 /* WL_AGENT.C CheckWeaponChange: first ready key wins; empty ammunition
    preserves the chosen gun so GiveAmmo can restore it from the knife. */
+int WL_WeaponCycle(int current,int best,int direction)
+{
+    if (!direction || best<wp_knife || best>wp_chaingun) return current;
+    int count=best+1;
+    int start=current;
+    if (start<wp_knife || start>best) start=gamestate.weapon;
+    if (start<wp_knife || start>best) start=wp_knife;
+    int step=direction>0?1:-1;
+    for (int n=1;n<=count;++n) {
+        int candidate=(start+step*n)%count;
+        if (candidate<0) candidate+=count;
+        if (candidate>=wp_knife && candidate<=best) return candidate;
+    }
+    return current;
+}
 void CheckWeaponChange(void)
 {
     if (!gamestate.ammo) return;
+    int cycle=CT_ConsumeWeaponCycle();
+    if (cycle) {
+        int next=WL_WeaponCycle(gamestate.chosenweapon,gamestate.bestweapon,cycle);
+        gamestate.weapon=gamestate.chosenweapon=next;return;
+    }
     for (int weapon=wp_knife;weapon<=gamestate.bestweapon;++weapon) {
-        if (Demo_Active()?(Demo_Buttons()&(16U<<(unsigned)weapon))!=0:CT_Down((ct_action)(CT_WEAPON1+weapon))) {
+        /* CT_Pressed also accepts touch/controller one-shot weapon actions;
+           CT_Down retains the original held-key and demo-button behaviour. */
+        bool selected=Demo_Active()
+            ? (Demo_Buttons()&(16U<<(unsigned)weapon))!=0
+            : CT_Pressed((ct_action)(CT_WEAPON1+weapon)) ||
+              CT_Down((ct_action)(CT_WEAPON1+weapon));
+        if (selected) {
             gamestate.weapon=gamestate.chosenweapon=weapon;return;
         }
     }

@@ -33,6 +33,10 @@ bool CA_Fail(const char *format, ...) { (void)format; return false; }
 const char *Save_Directory(void) { return ""; }
 bool GameCanSave(void) { return false; }
 bool GameRunning(void) { return false; }
+/* WL_MENU checks Workshop level availability through these neighbours. This
+   harness keeps no authored level and no save directory, matching its stubs. */
+bool WL_LevelExists(const char *directory) { (void)directory; return false; }
+bool GameAuthoredLevel(void) { return false; }
 void IN_ClearKeysDown(void) { memset(pressed, 0, sizeof(pressed)); }
 bool IN_ConsumePress(unsigned scan)
 {

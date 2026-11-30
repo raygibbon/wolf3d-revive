@@ -23,7 +23,7 @@ Follow the evidence discipline of Ironclaw3D: independently runnable CPU tests, 
 | Sanitizers | ASan, UBSan, supported leak checking | full and focused test subsets |
 | Performance | CPU ticks, frame time p50/p95, peak allocations/resources | representative large/small scenes |
 | Release | original-content-only launch, platform smoke, licence manifest | staged release with legacy content absent |
-| Android platform | virtual input sources, overlay visibility and finger ownership, gamepad mapping, lifecycle flags, SAF/WL6 validation, framebuffer equivalence, `[touch]` config | `python3 -m unittest discover -s tests -p test_android.py -v` |
+| Android platform | virtual input sources, full-width touch ids and suppression, overlay aggregation/visibility, gamepad deadzone and transient state, contextual pulses, gameplay-owned weapon cycling, pause-aware clock, audio pause/resume, renderer reset, SAF/WL6 validation and recovery, framebuffer equivalence, `[touch]` config | `python3 -m unittest discover -s tests -p test_android.py -v` |
 
 ## Proposed command interface (R0.6 to implement)
 
@@ -71,6 +71,8 @@ No numerical performance budget is asserted without first collecting R0 baseline
 The Android layer above is implemented in `tests/android_tests.c` and
 `tests/test_android.py`. It proves shared native contracts and packaging only:
 device launch, real touch multi-finger behaviour, controller hotplug, doze/
-background transitions and release signing remain manual gates and are
-reported as `NOT RUN` until executed. See
+background transitions, human usability and release signing remain manual
+gates and are reported as `NOT RUN` until executed. The focused suite also has
+a representative `SANITIZE=1` run; that is not a substitute for device testing.
+See
 [`docs/ANDROID.md`](../ANDROID.md) for the gate matrix and exact commands.

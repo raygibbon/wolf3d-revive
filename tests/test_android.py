@@ -7,7 +7,8 @@ import shlex
 import subprocess
 import tempfile
 import unittest
-from test_engine import ROOT
+from audio_fixtures import audio_files
+from test_engine import ROOT, fixtures
 
 
 class AndroidTests(unittest.TestCase):
@@ -19,7 +20,8 @@ class AndroidTests(unittest.TestCase):
         cls.build = tempfile.TemporaryDirectory(prefix='w3r-android-build-')
         cls.addClassCleanup(cls.build.cleanup)
         cls.binary = Path(cls.build.name) / 'android-tests'
-        flags = ['-std=c11', '-Wall', '-Wextra', '-Wpedantic', '-Wconversion', '-Wshadow', '-Werror', '-g']
+        flags = ['-std=c11', '-Wall', '-Wextra', '-Wpedantic', '-Wconversion', '-Wshadow', '-Werror', '-g',
+                 '-DWOLF3D_DISPLAY_TEST']
         if os.environ.get('SANITIZE') == '1':
             flags += ['-fsanitize=address,undefined', '-fno-omit-frame-pointer']
         sources = sorted(p for p in (ROOT / 'src').rglob('*.c') if p.name != 'main.c')
@@ -42,11 +44,31 @@ class AndroidTests(unittest.TestCase):
     def test_touch_overlay_visibility_and_finger_ownership(self):
         self.run_mode('overlay')
 
-    def test_gamepad_mapping_without_device(self):
+    def test_gamepad_deadzone_and_transient_state(self):
         self.run_mode('controller')
 
-    def test_lifecycle_flags_and_input_clear(self):
+    def test_full_width_touch_ids_and_suppression_window(self):
+        self.run_mode('touch_tracker')
+
+    def test_contextual_menu_and_weapon_pulses(self):
+        self.run_mode('ui_context')
+
+    def test_touch_overlay_setting_round_trip(self):
+        with tempfile.TemporaryDirectory(prefix='w3r-android-config-') as directory:
+            self.run_mode('touch_settings', directory + os.sep)
+
+    def test_pause_aware_clock_and_lifecycle_input_clear(self):
         self.run_mode('lifecycle')
+
+    def test_renderer_reset_recovers_presentation(self):
+        self.run_mode('renderer_reset')
+
+    def test_audio_pause_resume_clears_stale_pcm(self):
+        with tempfile.TemporaryDirectory(prefix='w3r-android-audio-') as directory:
+            data = Path(directory)
+            fixtures(data, ui=True)
+            audio_files(data)
+            self.run_mode('audio_lifecycle', directory + os.sep)
 
     def test_wl6_storage_validation_and_saf_names(self):
         with tempfile.TemporaryDirectory(prefix='w3r-android-data-') as directory:

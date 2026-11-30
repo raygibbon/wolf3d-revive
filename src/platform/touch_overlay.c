@@ -15,9 +15,9 @@ typedef enum {
     ROLE_UP,ROLE_DOWN,ROLE_LEFT,ROLE_RIGHT,ROLE_CONFIRM,ROLE_BACK
 } touch_role;
 enum { MAX_FINGERS=12 };
-typedef struct { bool active;unsigned id;touch_role role;float last_x,last_y; } finger_slot;
+typedef struct { bool active;w3r_finger_id id;touch_role role;float last_x,last_y; } finger_slot;
 static finger_slot fingers[MAX_FINGERS];
-static touch_config config={TOUCH_VISIBILITY_AUTOMATIC,65,100,30,10,false};
+static touch_config config;
 static unsigned controller_count;
 static bool menu_mode,last_visible;
 static int win_w=960,win_h=720,safe_x,safe_y,safe_w=960,safe_h=720;
@@ -27,33 +27,19 @@ static unsigned pending_ui,pending_weapon;
 static bool pending_tap;
 static float tap_x,tap_y;
 
-void TouchConfig_Get(touch_config *out)
-{ if(out) *out=config; }
-bool TouchConfig_Set(const touch_config *in)
-{
-    if(!in || in->visibility>TOUCH_VISIBILITY_HIDDEN) return false;
-    config=*in;
-    if(config.opacity<10) config.opacity=10;
-    if(config.opacity>100) config.opacity=100;
-    if(config.size<50) config.size=50;
-    if(config.size>160) config.size=160;
-    if(config.deadzone>85) config.deadzone=85;
-    if(config.sensitivity<1) config.sensitivity=1;
-    if(config.sensitivity>40) config.sensitivity=40;
-    if(!TouchOverlay_Visible()) TouchOverlay_ClearAll();
-    return true;
-}
+static void LoadConfig(void) { TouchConfig_Get(&config); }
 void TouchOverlay_SetLayout(int w,int h,int sx,int sy,int sw,int sh)
 {
     if(w>0 && h>0) { win_w=w;win_h=h; }
     safe_x=sx;safe_y=sy;safe_w=sw;safe_h=sh;
     if(safe_w<=0 || safe_h<=0) { safe_x=0;safe_y=0;safe_w=win_w;safe_h=win_h; }
+    TouchOverlay_ClearAll();
 }
 void TouchOverlay_SetControllerCount(unsigned count)
 {
     bool was=TouchOverlay_Visible();
     controller_count=count;
-    if(was && !TouchOverlay_Visible()) TouchOverlay_ClearAll();
+    if(was!=TouchOverlay_Visible()) TouchOverlay_ClearAll();
 }
 void TouchOverlay_SetMenuMode(bool menu)
 {
@@ -61,6 +47,7 @@ void TouchOverlay_SetMenuMode(bool menu)
 }
 bool TouchOverlay_Visible(void)
 {
+    LoadConfig();
     if(config.visibility==TOUCH_VISIBILITY_ALWAYS) return true;
     if(config.visibility==TOUCH_VISIBILITY_HIDDEN) return false;
     return controller_count==0;
@@ -113,19 +100,44 @@ static touch_role Pick(float px,float py)
        py<=(float)safe_y+0.72f*(float)safe_h) return ROLE_TURN;
     return ROLE_NONE;
 }
-static finger_slot *Find(unsigned finger)
+static finger_slot *Find(w3r_finger_id finger)
 {
     for(unsigned i=0;i<MAX_FINGERS;++i) if(fingers[i].active && fingers[i].id==finger) return &fingers[i];
     return NULL;
 }
+static bool RoleHeld(touch_role role)
+{
+    for(unsigned i=0;i<MAX_FINGERS;++i)
+        if(fingers[i].active && fingers[i].role==role) return true;
+    return false;
+}
+static void Recompute(void)
+{
+    held[0]=RoleHeld(ROLE_FIRE);held[1]=RoleHeld(ROLE_USE);held[2]=RoleHeld(ROLE_RUN);
+    for(unsigned i=0;i<4;++i) held[3+i]=RoleHeld((touch_role)(ROLE_WEAPON1+i));
+    move_x=move_y=0.0f;
+    finger_slot *move=NULL;float best= -1.0f;
+    /* Several fingers may own the same analog control. Use the one with the
+       largest displacement so lifting another finger cannot strand movement. */
+    for(unsigned i=0;i<MAX_FINGERS;++i) if(fingers[i].active && fingers[i].role==ROLE_MOVE) {
+        float x,y,r;Centre(ROLE_MOVE,&x,&y,&r);
+        float dx=(fingers[i].last_x-x)/(r>1.0f?r:1.0f),dy=(fingers[i].last_y-y)/(r>1.0f?r:1.0f);
+        float length=sqrtf(dx*dx+dy*dy);
+        if(length>best) { best=length;move=&fingers[i]; }
+    }
+    if(move) {
+        float x,y,r;Centre(ROLE_MOVE,&x,&y,&r);
+        float dx=(move->last_x-x)/(r>1.0f?r:1.0f),dy=(move->last_y-y)/(r>1.0f?r:1.0f);
+        float length=sqrtf(dx*dx+dy*dy);
+        if(length>1.0f) { dx/=length;dy/=length; }
+        move_x=dx;move_y=dy;
+    }
+}
 static void Press(touch_role role)
 {
     switch(role) {
-    case ROLE_FIRE:held[0]=true;break;
-    case ROLE_USE:held[1]=true;break;
-    case ROLE_RUN:held[2]=true;break;
     case ROLE_WEAPON1:case ROLE_WEAPON2:case ROLE_WEAPON3:case ROLE_WEAPON4:
-        held[3+role-ROLE_WEAPON1]=true;pending_weapon=(unsigned)(role-ROLE_WEAPON1+1);pending_ui|=W3R_UI_WEAPON;break;
+        pending_weapon=(unsigned)(role-ROLE_WEAPON1+1);pending_ui|=W3R_UI_WEAPON;break;
     case ROLE_MENU:pending_ui|=W3R_UI_MENU;break;
     case ROLE_UP:pending_ui|=W3R_UI_UP;break;
     case ROLE_DOWN:pending_ui|=W3R_UI_DOWN;break;
@@ -136,9 +148,9 @@ static void Press(touch_role role)
     default:break;
     }
 }
-bool TouchOverlay_FingerHeld(unsigned finger)
+bool TouchOverlay_FingerHeld(w3r_finger_id finger)
 { return Find(finger)!=NULL; }
-void TouchOverlay_FingerDown(unsigned finger,float nx,float ny)
+void TouchOverlay_FingerDown(w3r_finger_id finger,float nx,float ny)
 {
     if(!(nx>=0.0f && nx<=1.0f && ny>=0.0f && ny<=1.0f)) return;
     if(Find(finger)) return;
@@ -150,40 +162,26 @@ void TouchOverlay_FingerDown(unsigned finger,float nx,float ny)
     }
     for(unsigned i=0;i<MAX_FINGERS;++i) if(!fingers[i].active) {
         fingers[i]=(finger_slot){true,finger,role,px,py};
-        if(role==ROLE_MOVE) { move_x=move_y=0.0f; }
-        Press(role);return;
+        Press(role);Recompute();return;
     }
 }
-void TouchOverlay_FingerMove(unsigned finger,float nx,float ny)
+void TouchOverlay_FingerMove(w3r_finger_id finger,float nx,float ny)
 {
     finger_slot *slot=Find(finger);
     if(!slot || !(nx>=0.0f && nx<=1.0f && ny>=0.0f && ny<=1.0f)) return;
     float px=(float)win_w*nx,py=(float)win_h*ny;
-    if(slot->role==ROLE_MOVE) {
-        float x,y,r;Centre(ROLE_MOVE,&x,&y,&r);
-        float dx=(px-x)/(r>1.0f?r:1.0f),dy=(py-y)/(r>1.0f?r:1.0f);
-        float length=sqrtf(dx*dx+dy*dy);
-        if(length>1.0f) { dx/=length;dy/=length; }
-        move_x=dx;move_y=dy;
-    } else if(slot->role==ROLE_TURN) {
-        turn_pixels+=px-slot->last_x;
-    }
+    if(slot->role==ROLE_TURN) turn_pixels+=px-slot->last_x;
     slot->last_x=px;slot->last_y=py;
+    if(slot->role==ROLE_MOVE) Recompute();
 }
-void TouchOverlay_FingerUp(unsigned finger,bool cancelled)
+void TouchOverlay_FingerUp(w3r_finger_id finger,bool cancelled)
 {
     finger_slot *slot=Find(finger);
     if(!slot) return;
-    switch(slot->role) {
-    case ROLE_FIRE:held[0]=false;break;
-    case ROLE_USE:held[1]=false;break;
-    case ROLE_RUN:held[2]=false;break;
-    case ROLE_WEAPON1:case ROLE_WEAPON2:case ROLE_WEAPON3:case ROLE_WEAPON4:held[3+slot->role-ROLE_WEAPON1]=false;break;
-    case ROLE_MOVE:move_x=move_y=0.0f;break;
-    case ROLE_TURN:if(cancelled) turn_pixels=0.0f;break;
-    default:break;
-    }
+    touch_role role=slot->role;
     slot->active=false;slot->role=ROLE_NONE;
+    if(role==ROLE_TURN && cancelled && !RoleHeld(ROLE_TURN)) turn_pixels=0.0f;
+    Recompute();
 }
 void TouchOverlay_ClearAll(void)
 {
@@ -194,6 +192,10 @@ void TouchOverlay_ClearAll(void)
 }
 void TouchOverlay_Pump(void)
 {
+    LoadConfig();
+    /* Visibility can change in the original controls menu; held roles must
+       not survive that transition. */
+    if(last_visible!=TouchOverlay_Visible()) TouchOverlay_ClearAll();
     ct_virtual_state state;
     memset(&state,0,sizeof(state));
     state.move_x=move_x;state.move_y= -move_y; /* screen Y grows downward */
@@ -201,6 +203,8 @@ void TouchOverlay_Pump(void)
     state.buttons=(held[0]?CT_VFIRE:0u)|(held[1]?CT_VUSE:0u)|(held[2]?CT_VRUN:0u);
     float sensitivity=(float)config.sensitivity/10.0f;
     if(config.invert) sensitivity= -sensitivity;
+    /* CT_VirtualSet adds relative turn to any undrained delta, so a faster
+       presentation rate cannot overwrite turn before gameplay consumes it. */
     state.turn=(int)(turn_pixels*sensitivity*2.5f);
     turn_pixels=0.0f;
     CT_VirtualSet(0,&state);

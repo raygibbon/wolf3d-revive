@@ -17,6 +17,31 @@ static unsigned sensitivity=10,nextkey;
 static double motion;
 static ct_virtual_state virtual_state[2];
 static bool virtual_pressed[CT_ACTIONS];
+static int virtual_weapon_cycle;
+static touch_config touch_settings={TOUCH_VISIBILITY_AUTOMATIC,65,100,30,10,false};
+static const char *const visibility_names[]={"Automatic","Always visible","Always hidden"};
+const char *TouchConfig_VisibilityName(unsigned visibility)
+{ return visibility<3?visibility_names[visibility]:visibility_names[0]; }
+unsigned TouchConfig_CycleVisibility(unsigned visibility,int direction)
+{
+    if(visibility>2) visibility=0;
+    if(direction<0) return visibility?visibility-1U:2U;
+    return (visibility+1U)%3U;
+}
+void TouchConfig_Get(touch_config *out) { if(out) *out=touch_settings; }
+bool TouchConfig_Set(const touch_config *in)
+{
+    if(!in || in->visibility>TOUCH_VISIBILITY_HIDDEN) return false;
+    touch_settings=*in;
+    if(touch_settings.opacity<10) touch_settings.opacity=10;
+    if(touch_settings.opacity>100) touch_settings.opacity=100;
+    if(touch_settings.size<50) touch_settings.size=50;
+    if(touch_settings.size>160) touch_settings.size=160;
+    if(touch_settings.deadzone>85) touch_settings.deadzone=85;
+    if(touch_settings.sensitivity<1) touch_settings.sensitivity=1;
+    if(touch_settings.sensitivity>40) touch_settings.sensitivity=40;
+    return true;
+}
 static bool VirtualAxis(float value,float deadzone,bool positive)
 {
     /* A cleared source has no deadzone and must never activate an action;
@@ -28,7 +53,14 @@ static bool VirtualAxis(float value,float deadzone,bool positive)
 void CT_VirtualSet(unsigned source,const ct_virtual_state *state)
 {
     if(source>=2 || !state) return;
+    /* `turn` is a relative accumulator, not a held axis. Adding it to any
+       undrained delta prevents a faster presentation pump from discarding
+       input before the next 70 Hz gameplay consumer reads it. */
+    long long turn=(long long)virtual_state[source].turn+(long long)state->turn;
+    if(turn>8192) turn=8192;
+    if(turn< -8192) turn= -8192;
     virtual_state[source]=*state;
+    virtual_state[source].turn=(int)turn;
     if(!(virtual_state[source].deadzone>=0.0f && virtual_state[source].deadzone<0.95f))
         virtual_state[source].deadzone=CT_VDEADZONE;
 }
@@ -36,16 +68,22 @@ void CT_VirtualClear(unsigned source)
 { if(source<2) memset(&virtual_state[source],0,sizeof(virtual_state[source])); }
 void CT_VirtualAction(ct_action action)
 { if((unsigned)action<CT_ACTIONS) virtual_pressed[action]=true; }
+void CT_VirtualWeaponCycle(int direction)
+{ if(direction) virtual_weapon_cycle=direction>0?1:-1; }
+int CT_ConsumeWeaponCycle(void)
+{
+    int result=virtual_weapon_cycle;virtual_weapon_cycle=0;return result;
+}
 void CT_Clear(void)
 {
     memset(keys,0,sizeof(keys));memset(buttons,0,sizeof(buttons));motion=0;
-    memset(virtual_state,0,sizeof(virtual_state));CT_EndTic();
+    memset(virtual_state,0,sizeof(virtual_state));virtual_weapon_cycle=0;CT_EndTic();
 }
 void CT_ClearMouseButtons(void) { memset(buttons,0,sizeof(buttons));memset(clicks,0,sizeof(clicks)); }
 void CT_EndTic(void)
 {
     memset(pressed,0,sizeof(pressed));memset(clicks,0,sizeof(clicks));
-    memset(virtual_pressed,0,sizeof(virtual_pressed));nextkey=0;
+    memset(virtual_pressed,0,sizeof(virtual_pressed));virtual_weapon_cycle=0;nextkey=0;
     for(unsigned i=0;i<2;++i) virtual_state[i].turn=0;
 }
 void CT_DefaultProfile(ct_preset value,ct_profile *profile)

@@ -3,15 +3,24 @@
    WL6 data is needed: virtual input, overlay policy, lifecycle, SAF storage
    and the presentation boundary are exercised through their native APIs. */
 #include "platform/android_data.h"
+#include "platform/config_file.h"
 #include "platform/controller_input.h"
 #include "platform/touch_overlay.h"
+#include "platform/touch_tracker.h"
 #include "platform/ui_events.h"
 #include "platform/virtual_input.h"
+#include "platform/sdl_audio.h"
 #include "platform/sdl_video.h"
 #include "engine/ID_VL.h"
 #include "engine/ID_IN.h"
 #include "engine/ID_CA.h"
+#include "engine/ID_MM.h"
+#include "engine/ID_SD.h"
+#include "engine/WL_DEF.h"
+#include "engine/WL_ACTOR.h"
 #include "engine/WL_CONTROLS.h"
+#include "engine/WL_MAIN.h"
+#include "engine/WL_MENU.h"
 #include <SDL3/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -213,6 +222,26 @@ static void Virtual(void)
     CHECK(CT_MouseTurn()==123 && CT_MouseTurn()==0);
     state.turn= -50;CT_VirtualSet(1,&state);
     CHECK(CT_MouseTurn()== -50 && CT_MouseTurn()==0);
+    /* Several presentation pumps can occur before one gameplay tic: an
+       undrained delta from the same source must not be overwritten. */
+    CT_Clear();memset(&state,0,sizeof(state));state.deadzone=0.3f;
+    state.turn=17;CT_VirtualSet(0,&state);
+    state.turn=25;CT_VirtualSet(0,&state);
+    CHECK(CT_MouseTurn()==42 && CT_MouseTurn()==0);
+
+    /* Weapon cycling is owned by gameplay rules, not the input device. */
+    CHECK(WL_WeaponCycle(wp_pistol,wp_machinegun,1)==wp_machinegun);
+    CHECK(WL_WeaponCycle(wp_knife,wp_chaingun,-1)==wp_chaingun);
+    CHECK(WL_WeaponCycle(wp_chaingun,wp_chaingun,1)==wp_knife);
+    CHECK(WL_WeaponCycle(wp_pistol,wp_chaingun,0)==wp_pistol);
+    CT_Clear();gamestate.ammo=25;gamestate.bestweapon=wp_chaingun;
+    gamestate.chosenweapon=wp_pistol;gamestate.weapon=wp_pistol;
+    CT_VirtualWeaponCycle(1);CheckWeaponChange();
+    CHECK(gamestate.weapon==wp_machinegun && gamestate.chosenweapon==wp_machinegun);
+    CT_VirtualWeaponCycle(-1);CheckWeaponChange();
+    CHECK(gamestate.weapon==wp_pistol && gamestate.chosenweapon==wp_pistol);
+    /* A cycle request is consumed once, including a NULL gameplay context. */
+    CHECK(CT_ConsumeWeaponCycle()==0);
     CT_Clear();
 }
 
@@ -241,10 +270,26 @@ static void Overlay(void)
     TouchOverlay_FingerUp(2,false);TouchOverlay_Pump();
     CHECK(!CT_Down(CT_FIRE) && CT_Down(CT_FORWARD) && !TouchOverlay_FingerHeld(2));
     TouchOverlay_FingerUp(1,true);TouchOverlay_Pump();CHECK(!CT_Down(CT_FORWARD));
-    /* A repeated finger id cannot own a second control. */
-    TouchOverlay_FingerDown(3,0.88f,0.52f);TouchOverlay_FingerDown(3,0.88f,0.52f);
-    TouchOverlay_Pump();CHECK(CT_Down(CT_FIRE));
-    TouchOverlay_FingerUp(3,true);TouchOverlay_Pump();CHECK(!CT_Down(CT_FIRE));
+    /* A repeated finger id cannot own a second control. Full-width SDL finger
+       ids must not be truncated to an int-sized slot key. */
+    const SDL_FingerID wide=(SDL_FingerID)UINT64_C(0x1abcdef012345678);
+    TouchOverlay_FingerDown(wide,0.88f,0.52f);TouchOverlay_FingerDown(wide,0.88f,0.52f);
+    TouchOverlay_Pump();CHECK(TouchOverlay_FingerHeld(wide) && CT_Down(CT_FIRE));
+    TouchOverlay_FingerUp(wide,true);TouchOverlay_Pump();CHECK(!CT_Down(CT_FIRE));
+
+    /* A second finger on the same control is aggregated, and taking the first
+       away cannot strand the other finger's held action. */
+    TouchOverlay_FingerDown(3,0.18f,0.66f);
+    TouchOverlay_FingerDown(4,0.18f,0.66f);
+    TouchOverlay_FingerMove(4,0.18f,0.50f);TouchOverlay_Pump();CHECK(CT_Down(CT_FORWARD));
+    TouchOverlay_FingerUp(3,false);TouchOverlay_Pump();CHECK(CT_Down(CT_FORWARD));
+    TouchOverlay_FingerUp(4,false);TouchOverlay_Pump();CHECK(!CT_Down(CT_FORWARD));
+
+    /* Changing visibility clears held controls and queued UI edges. */
+    TouchOverlay_FingerDown(9,0.88f,0.52f);CHECK(TouchOverlay_FingerHeld(9));
+    config.visibility=TOUCH_VISIBILITY_HIDDEN;CHECK(TouchConfig_Set(&config));
+    TouchOverlay_Pump();CHECK(!TouchOverlay_FingerHeld(9) && !CT_Down(CT_FIRE));
+    CHECK(TouchConfig_Set(&defaults));TouchOverlay_SetControllerCount(0);
 
     /* Menus are not decorated; a tap is delivered once in original geometry space. */
     TouchOverlay_SetMenuMode(true);TouchOverlay_ClearAll();
@@ -276,12 +321,92 @@ static void Controller(void)
     float x=99.0f,y=99.0f;
     Controller_MapStick(2.0f, -2.0f,&x,&y);CHECK(x==1.0f && y== -1.0f);
     Controller_MapStick( -2.0f,0.5f,&x,&y);CHECK(x== -1.0f && y==0.5f);
-    CHECK(Controller_MapTurn(2.0f,10,false)==90);   /* axis clamps before scaling */
-    CHECK(Controller_MapTurn(2.0f,10,true)== -90);
-    CHECK(Controller_MapTurn(1.0f,0,false)==90);
+    CHECK(Controller_MapTurn(2.0f,10,false,CONTROLLER_TURN_DEADZONE)==90); /* clamps before scaling */
+    CHECK(Controller_MapTurn(2.0f,10,true,CONTROLLER_TURN_DEADZONE)== -90);
+    CHECK(Controller_MapTurn(1.0f,0,false,CONTROLLER_TURN_DEADZONE)==90);
+    /* The calibrated deadzone suppresses stick noise without killing full rate. */
+    CHECK(Controller_MapTurn(0.1f,10,false,CONTROLLER_TURN_DEADZONE)==0);
+    int partial=Controller_MapTurn(0.5f,10,false,CONTROLLER_TURN_DEADZONE);
+    CHECK(partial>0 && partial<90);
     CHECK(Controller_Count()==0);
     unsigned weapon=99;CHECK(Controller_ConsumeUI(&weapon)==0 && weapon==0);
-    Controller_HandleEvent(NULL);Controller_Pump();Controller_Shutdown();
+    Controller_HandleEvent(NULL);Controller_Pump();Controller_ClearTransientState();
+    Controller_Shutdown();
+}
+
+static void TouchTracker(void)
+{
+    const uint64_t now=SDL_GetTicksNS();
+    TouchTracker_Reset();CHECK(TouchTracker_Count()==0 && !TouchTracker_Suppressed(now));
+    const SDL_FingerID wide=(SDL_FingerID)UINT64_C(0xfedcba9876543210);
+    TouchTracker_Down(wide,now+1000);CHECK(TouchTracker_Count()==1);
+    TouchTracker_Down(wide,now+1100);CHECK(TouchTracker_Count()==1); /* idempotent */
+    CHECK(TouchTracker_Suppressed(now+1100));
+    TouchTracker_Move(wide,now+1200);CHECK(TouchTracker_Suppressed(now+1200));
+    TouchTracker_Up(wide,now+1300);CHECK(TouchTracker_Count()==0);
+    CHECK(TouchTracker_Suppressed(now+1300));
+    CHECK(!TouchTracker_Suppressed(now+1300+TOUCH_TRACKER_SETTLE_NS));
+    TouchTracker_Reset();CHECK(!TouchTracker_Suppressed(now+1300));
+}
+
+static void UIContext(void)
+{
+    IN_ClearKeysDown();CT_Clear();
+    /* Normal menus consume Enter; confirmation rows consume only Y/N. */
+    VirtualInput_DispatchUI(UI_MENU,W3R_UI_CONFIRM,0);
+    CHECK(IN_ConsumePress(sc_Enter) && !IN_ConsumePress(sc_Y) &&
+          !IN_ConsumePress(sc_N) && !IN_ConsumePress(sc_Escape));
+    IN_ClearKeysDown();
+    VirtualInput_DispatchUI(UI_CONFIRM,W3R_UI_CONFIRM,0);
+    CHECK(IN_ConsumePress(sc_Y) && !IN_ConsumePress(sc_Enter));
+    IN_ClearKeysDown();
+    VirtualInput_DispatchUI(UI_CONFIRM,W3R_UI_BACK,0);
+    CHECK(IN_ConsumePress(sc_N) && !IN_ConsumePress(sc_Escape));
+    IN_ClearKeysDown();
+    VirtualInput_DispatchUI(UI_MENU,W3R_UI_BACK,0);
+    CHECK(IN_ConsumePress(sc_Escape) && !IN_ConsumePress(sc_N));
+    IN_ClearKeysDown();CT_EndTic();
+
+    /* Gameplay opens the original pause/menu with CT_MENU only. No Escape is
+       left queued to close the menu on the following frame. */
+    VirtualInput_DispatchUI(UI_GAME,W3R_UI_MENU,0);
+    CHECK(CT_Pressed(CT_MENU) && !IN_ConsumePress(sc_Escape));
+    VirtualInput_DispatchUI(UI_GAME,W3R_UI_BACK,0);
+    CHECK(CT_Pressed(CT_MENU) && !IN_ConsumePress(sc_N));
+    IN_ClearKeysDown();CT_EndTic();
+
+    /* Main-menu taps keep the original row geometry and confirm on release. */
+    MainItems.curpos=viewscores;
+    VirtualInput_DispatchTap(UI_MENU,100,35+5*12);
+    CHECK(MainItems.curpos==control && IN_ConsumePress(sc_Enter));
+    IN_ClearKeysDown();MainItems.curpos=viewscores;
+    VirtualInput_DispatchTap(UI_CONFIRM,300,100);CHECK(IN_ConsumePress(sc_Y));
+    IN_ClearKeysDown();
+    VirtualInput_DispatchTap(UI_CONFIRM,20,100);CHECK(IN_ConsumePress(sc_N));
+    IN_ClearKeysDown();
+    VirtualInput_DispatchTap(UI_GAME,100,100);CHECK(!IN_AnyPressed());
+
+    /* The original controls menu can cycle overlay visibility and persists it. */
+    touch_config config;TouchConfig_Get(&config);
+    config.visibility=TOUCH_VISIBILITY_AUTOMATIC;CHECK(TouchConfig_Set(&config));
+    CHECK(TouchConfig_CycleVisibility(TOUCH_VISIBILITY_AUTOMATIC,1)==TOUCH_VISIBILITY_ALWAYS);
+    CHECK(TouchConfig_CycleVisibility(TOUCH_VISIBILITY_ALWAYS,-1)==TOUCH_VISIBILITY_AUTOMATIC);
+    CHECK(!strcmp(TouchConfig_VisibilityName(TOUCH_VISIBILITY_ALWAYS),"Always visible"));
+    config.visibility=TOUCH_VISIBILITY_ALWAYS;CHECK(TouchConfig_Set(&config));
+}
+
+static void TouchSettings(const char *dir)
+{
+    touch_config config;
+    CHECK(VL_Startup()); /* Config_Save snapshots live display preferences */
+    config.visibility=TOUCH_VISIBILITY_ALWAYS;CHECK(TouchConfig_Set(&config));
+    CHECK(Config_Save(dir));
+    TouchConfig_Get(&config);
+    CHECK(config.visibility==TOUCH_VISIBILITY_ALWAYS);
+    config.visibility=TOUCH_VISIBILITY_HIDDEN;CHECK(TouchConfig_Set(&config));
+    CHECK(Config_Load(dir)==CONFIG_LOADED);
+    TouchConfig_Get(&config);CHECK(config.visibility==TOUCH_VISIBILITY_ALWAYS);
+    VL_Shutdown();
 }
 
 static void Lifecycle(void)
@@ -293,6 +418,11 @@ static void Lifecycle(void)
     CHECK(SDL_PushEvent(&event));SDL_PumpEvents();
     while(SDL_PollEvent(&event)) { }
     CHECK(VL_IsSuspended() && VL_ConsumeTimingReset() && !VL_ConsumeTimingReset());
+    /* Simulation time is frozen for the whole background interval. Engine
+       deadlines use this clock, so they cannot expire while the app is hidden. */
+    uint64_t frozen_ns=VL_GetTicksNS(),frozen70=VL_GetTicks70();
+    SDL_Delay(40);
+    CHECK(VL_GetTicksNS()==frozen_ns && VL_GetTicks70()==frozen70);
     ct_virtual_state state;memset(&state,0,sizeof(state));
     state.deadzone=0.3f;state.move_y=1.0f;CT_VirtualSet(0,&state);
     CHECK(CT_Down(CT_FORWARD));VirtualInput_Clear();CHECK(!CT_Down(CT_FORWARD));
@@ -300,7 +430,49 @@ static void Lifecycle(void)
     CHECK(SDL_PushEvent(&event));SDL_PumpEvents();
     while(SDL_PollEvent(&event)) { }
     CHECK(!VL_IsSuspended() && VL_ConsumeTimingReset() && !VL_ConsumeTimingReset());
+    /* Resume must not credit the hidden interval as gameplay time. */
+    uint64_t resumed_ns=VL_GetTicksNS();
+    CHECK(resumed_ns>=frozen_ns && resumed_ns-frozen_ns<10000000U);
+    CHECK(VL_GetTicks70()>=frozen70 && VL_GetTicks70()-frozen70<=1U);
+    SDL_Delay(40);
+    CHECK(VL_GetTicksNS()>resumed_ns && VL_GetTicks70()>frozen70);
     VL_Shutdown();
+}
+
+static void RendererReset(void)
+{
+    CHECK(VL_Startup());
+    memset(palette,31,768);memset(framebuffer,17,VL_PIXELS);
+    CHECK(VW_UpdateScreen());
+    uint64_t before=VL_TextureUploads();
+    SDL_Event event;memset(&event,0,sizeof(event));
+    event.type=SDL_EVENT_RENDER_DEVICE_RESET;
+    CHECK(SDL_PushEvent(&event));CHECK(!VL_PollQuit());
+    /* Reset destroys GPU objects: the next presentation must recreate the
+       main texture and re-upload the preserved DOS frame. */
+    CHECK(VW_UpdateScreen());CHECK(VL_TextureUploads()>before);
+    memset(&event,0,sizeof(event));event.type=SDL_EVENT_RENDER_TARGETS_RESET;
+    CHECK(SDL_PushEvent(&event));CHECK(!VL_PollQuit());
+    CHECK(VW_UpdateScreen());
+    VL_Shutdown();
+}
+
+static void AudioLifecycle(const char *dir)
+{
+    MM_Startup();CHECK(CA_Startup(dir));
+    SD_SetEnabled(true,true);SD_SetDigitizedMode(true);
+    CHECK(Audio_Startup());CHECK(Audio_Active());Audio_Pump();
+    int queued=Audio_TestQueuedBytes();CHECK(queued>0);
+    Audio_SetPaused(true);CHECK(Audio_Active());
+    SDL_Delay(30);CHECK(Audio_TestQueuedBytes()==queued);
+    /* A background generation change must not survive resume: old PCM is
+       discarded before the first foreground producer pump. */
+    SD_FlushOutput();Audio_SetPaused(false);
+    CHECK(Audio_Active() && Audio_TestQueuedBytes()==0);
+    Audio_Pump();CHECK(Audio_TestQueuedBytes()>0);
+    Audio_SetPaused(false);CHECK(Audio_Active());
+    Audio_Shutdown();CHECK(!Audio_Active());
+    CA_Shutdown();MM_Shutdown();CHECK(!MM_TotalBytes());
 }
 
 static void Storage(const char *dir)
@@ -353,7 +525,12 @@ int main(int argc,char **argv)
     if(!strcmp(mode,"virtual")) Virtual();
     else if(!strcmp(mode,"overlay")) Overlay();
     else if(!strcmp(mode,"controller")) Controller();
+    else if(!strcmp(mode,"touch_tracker")) TouchTracker();
+    else if(!strcmp(mode,"ui_context")) UIContext();
+    else if(!strcmp(mode,"touch_settings")) { CHECK(argc==3);TouchSettings(argv[2]); }
     else if(!strcmp(mode,"lifecycle")) Lifecycle();
+    else if(!strcmp(mode,"renderer_reset")) RendererReset();
+    else if(!strcmp(mode,"audio_lifecycle")) { CHECK(argc==3);AudioLifecycle(argv[2]); }
     else if(!strcmp(mode,"storage")) { CHECK(argc==3);Storage(argv[2]); }
     else if(!strcmp(mode,"import")) { CHECK(argc==3);ImportTests(argv[2]); }
     else if(!strcmp(mode,"presentation")) Presentation();
