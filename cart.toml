@@ -55,7 +55,7 @@ install_location = "auto"
 abi = ["arm64-v8a"]
 gles_version = "0x00030000"
 gles_required = false
-activity = "SDLActivity"
+activity = "com.gibbyte.wolf3drevive.Wolf3DActivity"
 orientation = "landscape"
 config_changes = ["orientation", "screenSize", "smallestScreenSize", "keyboardHidden", "layoutDirection", "uiMode"]
 app_category = "game"
@@ -69,13 +69,14 @@ support_xlarge = true
 resizeable_activity = false
 compat_allow_restricted_resizability = true
 assets = ["assets"]
+java_sources = ["android/java"]
 include_dirs = ["src"]
 lib_dirs = []
 libs = []
 
 [android.icon]
-source = "assets/icon/wolf3d-revive.png"
-foreground = "assets/icon/wolf3d-revive-foreground.png"
+source = "icon.png"
+foreground = "icon.png"
 background_color = "#101820"
 adaptive = true
 generate_fallbacks = true
@@ -85,3 +86,4 @@ overwrite = true
 # CART supplies -lm; this supplies the POSIX threading dependency.
 [profile.cart-sdl.linux]
 libs = ["pthread"]
+

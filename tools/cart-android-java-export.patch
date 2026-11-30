@@ -1,0 +1,173 @@
+diff --git a/include/cart.h b/include/cart.h
+index 0ed4813..003f9c5 100644
+--- a/include/cart.h
++++ b/include/cart.h
+@@ -109,6 +109,7 @@ typedef struct {
+     int resizeable_activity;
+     int compat_allow_restricted_resizability;
+     StringList assets;
++    StringList java_sources;
+     StringList defines;
+     AndroidIconConfig icon;
+     StringList include_dirs;
+diff --git a/src/config/config.c b/src/config/config.c
+index acef553..a84e4a5 100644
+--- a/src/config/config.c
++++ b/src/config/config.c
+@@ -353,6 +353,7 @@ static void android_config_init(AndroidConfig *cfg)
+     cfg->resizeable_activity = -1;
+     cfg->compat_allow_restricted_resizability = 0;
+     string_list_init(&cfg->assets);
++    string_list_init(&cfg->java_sources);
+     android_icon_config_init(&cfg->icon);
+     string_list_init(&cfg->include_dirs);
+     string_list_init(&cfg->lib_dirs);
+@@ -374,6 +375,7 @@ static void android_config_free(AndroidConfig *cfg)
+     string_list_free(&cfg->defines);
+     free(cfg->app_category);
+     string_list_free(&cfg->assets);
++    string_list_free(&cfg->java_sources);
+     android_icon_config_free(&cfg->icon);
+     string_list_free(&cfg->include_dirs);
+     string_list_free(&cfg->lib_dirs);
+@@ -449,8 +451,9 @@ static const char *const ANDROID_KEYS[] = {
+     "install_location", "abi", "gles_version", "gles_required", "activity", "orientation",
+     "config_changes", "app_category", "allow_backup",
+     "immersive_mode", "edge_to_edge", "support_small", "support_normal", "support_large",
+-    "support_xlarge", "resizeable_activity", "compat_allow_restricted_resizability", "assets", "icon",
+-    "include_dirs", "lib_dirs", "libs", "defines", "ads_enabled", "admob_app_id", "banner_unit_id",
++    "support_xlarge", "resizeable_activity", "compat_allow_restricted_resizability", "assets",
++    "java_sources", "icon", "include_dirs", "lib_dirs", "libs", "defines", "ads_enabled",
++    "admob_app_id", "banner_unit_id",
+     "interstitial_unit_id", "rewarded_unit_id"
+ };
+ static const char *const ANDROID_ICON_KEYS[] = {
+@@ -797,6 +800,9 @@ static int parse_android_key(AndroidConfig *cfg, const char *key, const char *va
+     if (strcmp(key, "assets") == 0) {
+         return assign_array(&cfg->assets, value);
+     }
++    if (strcmp(key, "java_sources") == 0) {
++        return assign_array(&cfg->java_sources, value);
++    }
+     if (strcmp(key, "icon") == 0) {
+         cfg->icon.present = 1;
+         return parse_string_value(&cfg->icon.source, value);
+@@ -961,6 +967,12 @@ static int validate_android_values(const AndroidConfig *cfg)
+         log_error("Missing required field: [android].activity");
+         return 0;
+     }
++    for (size_t i = 0; i < cfg->java_sources.len; ++i) {
++        if (!cfg->java_sources.items[i] || cfg->java_sources.items[i][0] == '\0') {
++            log_error("Empty java_sources entry in [android].");
++            return 0;
++        }
++    }
+     if (!cfg->orientation || cfg->orientation[0] == '\0') {
+         log_error("Missing required field: [android].orientation");
+         return 0;
+diff --git a/src/export/android/android.c b/src/export/android/android.c
+index 5b9e414..20350c5 100644
+--- a/src/export/android/android.c
++++ b/src/export/android/android.c
+@@ -439,6 +439,30 @@ static int copy_android_assets(const Config *cfg, const char *assets_dir)
+     return 1;
+ }
+ 
++/* Copy application-owned Java directories into AGP's default source set. The
++   generated app tree is rebuilt from scratch, so this must run during export. */
++static int copy_android_java_sources(const Config *cfg, const char *java_dir)
++{
++    size_t i;
++
++    for (i = 0; i < cfg->android.java_sources.len; ++i) {
++        char *src = resolve_project_path(cfg->android.java_sources.items[i]);
++        log_build("JAVA", "%s", cfg->android.java_sources.items[i]);
++        if (!src || !path_is_dir(src)) {
++            log_error("Java source directory does not exist: %s",
++                      cfg->android.java_sources.items[i]);
++            free(src);
++            return 0;
++        }
++        if (!copy_tree(src, java_dir)) {
++            free(src);
++            return 0;
++        }
++        free(src);
++    }
++    return 1;
++}
++
+ static int write_android_ads_bridge(const Config *cfg, const char *java_dir)
+ {
+     char *package_path;
+@@ -609,6 +633,9 @@ static int build_android_export(BuildType build_type, int verbose, int bundle, c
+     if (!write_android_ads_bridge(cfg, java_dir)) {
+         goto cleanup;
+     }
++    if (!copy_android_java_sources(cfg, java_dir)) {
++        goto cleanup;
++    }
+     if (!write_generated_file(settings_gradle, files.settings_gradle) ||
+         !write_generated_file(root_build_gradle, files.root_build_gradle) ||
+         !write_generated_file(local_properties, files.local_properties) ||
+diff --git a/src/export/android/manifest.c b/src/export/android/manifest.c
+index 7e01a20..459a1a4 100644
+--- a/src/export/android/manifest.c
++++ b/src/export/android/manifest.c
+@@ -360,8 +360,7 @@ static char *android_admob_app_id_line(const AndroidConfig *android)
+ char *android_manifest_text(const Config *cfg, AndroidBackend backend, const char *lib_name)
+ {
+     const AndroidConfig *android = &cfg->android;
+-    char *activity_name = backend == ANDROID_BACKEND_SDL3 ? xstrdup("org.libsdl.app.SDLActivity")
+-                                                  : android_activity_class_name(android);
++    char *activity_name = android_export_activity_class_name(android, backend);
+     char metadata_line[512];
+     int has_launcher_icon = android->icon.present ||
+                             (android->icon.source && android->icon.source[0] != '\0') ||
+diff --git a/src/export/android/tools.c b/src/export/android/tools.c
+index 9685676..880ecb0 100644
+--- a/src/export/android/tools.c
++++ b/src/export/android/tools.c
+@@ -336,6 +336,19 @@ char *android_activity_class_name(const AndroidConfig *cfg)
+     return xstrdup(cfg->activity);
+ }
+ 
++/* The SDL3 backend used to ignore [android].activity entirely. Preserve the
++   old default for "SDLActivity", but let a fully qualified application class
++   replace it so custom Java activities are declared through configuration. */
++char *android_export_activity_class_name(const AndroidConfig *cfg, AndroidBackend backend)
++{
++    if (backend == ANDROID_BACKEND_SDL3 &&
++        (strcmp(cfg->activity, "SDLActivity") == 0 ||
++         strcmp(cfg->activity, "org.libsdl.app.SDLActivity") == 0)) {
++        return xstrdup("org.libsdl.app.SDLActivity");
++    }
++    return android_activity_class_name(cfg);
++}
++
+ char *android_package_path(const AndroidConfig *cfg)
+ {
+     char *path = xstrdup(cfg->package_name);
+@@ -360,9 +373,7 @@ char *android_ads_bridge_class_name(const AndroidConfig *cfg)
+ 
+ char *android_launch_component(const Config *cfg, AndroidBackend backend)
+ {
+-    char *activity_name = backend == ANDROID_BACKEND_SDL3
+-                              ? xstrdup("org.libsdl.app.SDLActivity")
+-                              : android_activity_class_name(&cfg->android);
++    char *activity_name = android_export_activity_class_name(&cfg->android, backend);
+     int needed = snprintf(NULL, 0, "%s/%s", cfg->android.package_name, activity_name);
+     char *component = (char *)xmalloc((size_t)needed + 1);
+ 
+diff --git a/src/export/android/tools.h b/src/export/android/tools.h
+index 78933b3..e9f6157 100644
+--- a/src/export/android/tools.h
++++ b/src/export/android/tools.h
+@@ -16,6 +16,7 @@ void android_tools_free(AndroidTools *tools);
+ int android_tools_detect(AndroidTools *tools, const char *project_dir, int require_gradle, int require_adb);
+ int android_ensure_gradle_wrapper(AndroidTools *tools, const char *project_dir, int verbose);
+ char *android_activity_class_name(const AndroidConfig *cfg);
++char *android_export_activity_class_name(const AndroidConfig *cfg, AndroidBackend backend);
+ char *android_package_path(const AndroidConfig *cfg);
+ char *android_ads_bridge_class_name(const AndroidConfig *cfg);
+ char *android_launch_component(const Config *cfg, AndroidBackend backend);

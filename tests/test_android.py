@@ -4,7 +4,6 @@ boundary). Compiles the shared native sources; no device, emulator, CLI
 arguments or proprietary WL6 data are required."""
 import os
 from pathlib import Path
-import re
 import shlex
 import subprocess
 import tempfile
@@ -76,18 +75,18 @@ class AndroidTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='w3r-android-data-') as directory:
             self.run_mode('storage', directory + os.sep)
 
-    def test_saf_picker_configuration_and_app_side_validation(self):
+    def test_native_saf_picker_and_app_side_validation(self):
         source = (ROOT / 'src/platform/android_data.c').read_text()
-        match = re.search(r'const SDL_DialogFileFilter filters\[\] = \{ \{ "([^"]+)", "([^"]+)" \} \};', source)
-        self.assertIsNotNone(match)
-        self.assertEqual(match.groups(), ('All files', '*'))
-        self.assertNotIn('"*.WL6"', source)
-        self.assertIn('SDL_ShowOpenFolderDialog(DialogCallback, NULL, NULL, NULL, false);', source)
-        self.assertIn('SDL_ShowOpenFileDialog(DialogCallback, NULL, NULL, filters, 1, NULL, true);', source)
+        self.assertNotIn('SDL_ShowOpenFolderDialog', source)
+        self.assertNotIn('SDL_ShowOpenFileDialog', source)
+        self.assertIn('SAF_REQUEST_GAME_DATA_TREE', source)
+        self.assertIn('Java_com_gibbyte_wolf3drevive_Wolf3DActivity_nativeOnGameDataTree', source)
+        self.assertIn('"showGameDataFolderPicker"', source)
         self.assertIn('"android/provider/DocumentsContract"', source)
         self.assertIn('"isTreeUri"', source)
         self.assertIn('"buildChildDocumentsUriUsingTree"', source)
         self.assertIn('NewStringUTF(env, "document_id")', source)
+        self.assertIn('NewObjectArray(env, 3, string_class, NULL)', source)
         self.assertIn('AndroidData_MatchRequiredName(name, canonical)', source)
         header = (ROOT / 'src/platform/android_data.h').read_text()
         self.assertIn('int AndroidData_MatchRequiredName(const char *name, '
@@ -101,6 +100,20 @@ class AndroidTests(unittest.TestCase):
             self.assertIn('"' + name + '"', required)
         self.assertIn('CA_ValidateDirectory(stage)', source)
         self.assertIn('CA_ValidateDirectory(private_dir)', source)
+
+        java = (ROOT / 'android/java/com/gibbyte/wolf3drevive/Wolf3DActivity.java').read_text()
+        self.assertIn('extends SDLActivity', java)
+        self.assertIn('Intent.ACTION_OPEN_DOCUMENT_TREE', java)
+        self.assertIn('if (requestCode == REQUEST_GAME_DATA_TREE)', java)
+        self.assertIn('if (data == null)', java)
+        self.assertIn('super.onActivityResult(requestCode, resultCode, data);', java)
+        self.assertIn('public static native void nativeOnGameDataTree', java)
+        self.assertTrue(java.index('if (requestCode == REQUEST_GAME_DATA_TREE)') <
+                        java.index('super.onActivityResult(requestCode, resultCode, data);'))
+
+        config = (ROOT / 'cart.toml').read_text()
+        self.assertIn('activity = "com.gibbyte.wolf3drevive.Wolf3DActivity"', config)
+        self.assertIn('java_sources = ["android/java"]', config)
 
     def test_folder_name_discovery_is_case_insensitive_and_ignores_unrelated_files(self):
         self.run_mode('folder_names')

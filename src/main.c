@@ -120,7 +120,15 @@ static game_context_t game_ctx;
     }
 #endif
     MM_Startup();
-    if (!CA_Startup(directory) || !VL_SetPalette(gamepal, sizeof(gamepal)) || !CA_CacheScreen(TITLEPIC)) {
+#ifdef __ANDROID__
+    SDL_Log("Android startup: CA_Startup begins with WL6 directory '%s'.", directory);
+#endif
+    bool ca_startup_ok = CA_Startup(directory);
+#ifdef __ANDROID__
+    if (ca_startup_ok) SDL_Log("Android startup: CA_Startup succeeded.");
+    else SDL_Log("Android startup: CA_Startup FAILED: %s", CA_Error());
+#endif
+    if (!ca_startup_ok || !VL_SetPalette(gamepal, sizeof(gamepal)) || !CA_CacheScreen(TITLEPIC)) {
         fprintf(stderr, "Cannot load WL6 title: %s\n", CA_Error());
         goto done;
     }

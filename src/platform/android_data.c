@@ -95,11 +95,14 @@ void AndroidData_CanonicalName(const char *uri, char name[ANDROID_DATA_NAME_MAX]
 
 #ifdef __ANDROID__
 #include <jni.h>
-#include <SDL3/SDL_dialog.h>
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_iostream.h>
 
 enum { MAX_SELECTED = ANDROID_DATA_MAX_DOCUMENTS, MAX_URI = 1024, MAX_FOLDER_ENTRIES = 1024 };
+/* SDL's file-dialog request codes start at 1 and are allocated internally. Use
+   an application-owned code so our SAF result can never be mistaken for one of
+   SDL's dialog results. */
+enum { SAF_REQUEST_GAME_DATA_TREE = 0x5746, ANDROID_RESULT_OK = -1, ANDROID_RESULT_CANCELED = 0 };
 
 /* SAF can expose opaque document ids with no readable name in the URI. Ask
    DocumentsContract for the real display name; fall back to URI decoding. */
@@ -214,13 +217,15 @@ static bool SafCollectTree(JNIEnv *env, const char *tree_text,
         return Error(error, error_size, "Invalid folder selection.");
 
     jclass uri_class = NULL, contract = NULL, activity_class = NULL;
-    jclass resolver_class = NULL, cursor_class = NULL;
+    jclass resolver_class = NULL, cursor_class = NULL, string_class = NULL;
     jmethodID parse = NULL, tree_id_method = NULL, children_method = NULL;
     jmethodID document_method = NULL, to_string_method = NULL;
     jmethodID get_resolver = NULL, query = NULL, column_index = NULL;
     jmethodID move_next = NULL, get_string = NULL, close_cursor = NULL;
     jobject activity = NULL, resolver = NULL, uri = NULL, children = NULL;
     jobject cursor = NULL, child_uri = NULL;
+    jobjectArray projection = NULL, columns = NULL;
+    jsize column_count = 0;
     jstring jtree = NULL, tree_id = NULL, name_key = NULL, id_key = NULL;
     jstring mime_key = NULL, jname = NULL, jdoc_id = NULL, jmime = NULL;
     jstring jchild_text = NULL;
@@ -253,6 +258,19 @@ static bool SafCollectTree(JNIEnv *env, const char *tree_text,
         "(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;");
     if (!resolver_class || !query || SafClear(env)) goto cleanup;
 
+    /* Some OEM document providers do not return DocumentsContract columns for
+       a null projection. Ask for them explicitly by their public names. */
+    string_class = (*env)->FindClass(env, "java/lang/String");
+    name_key = (*env)->NewStringUTF(env, "display_name");
+    id_key = (*env)->NewStringUTF(env, "document_id");
+    mime_key = (*env)->NewStringUTF(env, "mime_type");
+    projection = (*env)->NewObjectArray(env, 3, string_class, NULL);
+    if (!string_class || !name_key || !id_key || !mime_key || !projection || SafClear(env)) goto cleanup;
+    (*env)->SetObjectArrayElement(env, projection, 0, name_key);
+    (*env)->SetObjectArrayElement(env, projection, 1, id_key);
+    (*env)->SetObjectArrayElement(env, projection, 2, mime_key);
+    if (SafClear(env)) goto cleanup;
+
     jtree = (*env)->NewStringUTF(env, tree_text);
     if (!jtree || SafClear(env)) goto cleanup;
     uri = (*env)->CallStaticObjectMethod(env, uri_class, parse, jtree);
@@ -261,7 +279,7 @@ static bool SafCollectTree(JNIEnv *env, const char *tree_text,
     if (!tree_id || SafClear(env)) goto cleanup;
     children = (*env)->CallStaticObjectMethod(env, contract, children_method, uri, tree_id);
     if (!children || SafClear(env)) goto cleanup;
-    cursor = (*env)->CallObjectMethod(env, resolver, query, children, NULL, NULL, NULL, NULL);
+    cursor = (*env)->CallObjectMethod(env, resolver, query, children, projection, NULL, NULL, NULL);
     if (!cursor || SafClear(env)) {
         (void)Error(error, error_size, "Cannot enumerate the selected folder.");
         goto cleanup;
@@ -272,21 +290,30 @@ static bool SafCollectTree(JNIEnv *env, const char *tree_text,
     get_string = (*env)->GetMethodID(env, cursor_class, "getString", "(I)Ljava/lang/String;");
     close_cursor = (*env)->GetMethodID(env, cursor_class, "close", "()V");
     if (!cursor_class || !column_index || !move_next || !get_string || !close_cursor || SafClear(env)) goto cleanup;
-    name_key = (*env)->NewStringUTF(env, "display_name");
-    id_key = (*env)->NewStringUTF(env, "document_id");
-    mime_key = (*env)->NewStringUTF(env, "mime_type");
-    if (!name_key || !id_key || !mime_key || SafClear(env)) goto cleanup;
     name_col = (*env)->CallIntMethod(env, cursor, column_index, name_key);
     id_col = (*env)->CallIntMethod(env, cursor, column_index, id_key);
     mime_col = (*env)->CallIntMethod(env, cursor, column_index, mime_key);
     if (SafClear(env) || name_col < 0 || id_col < 0) {
+        jmethodID get_names = (*env)->GetMethodID(env, cursor_class, "getColumnNames", "()[Ljava/lang/String;");
+        if (get_names && !SafClear(env)) columns = (jobjectArray)(*env)->CallObjectMethod(env, cursor, get_names);
+        if (columns && !SafClear(env)) {
+            column_count = (*env)->GetArrayLength(env, columns);
+            for (jsize i = 0; i < column_count; ++i) {
+                jstring column = (jstring)(*env)->GetObjectArrayElement(env, columns, i);
+                char text[128] = {0};
+                if (column && SafString(env, column, text, sizeof(text)))
+                    SDL_Log("Android data: SAF column %d: %s", (int)i, text);
+                if (column) (*env)->DeleteLocalRef(env, column);
+            }
+        }
+        (void)SafClear(env);
         (void)Error(error, error_size, "The folder listing has no usable document names.");
         goto cleanup;
     }
 
     while ((*env)->CallBooleanMethod(env, cursor, move_next)) {
-        char name[ANDROID_DATA_NAME_MAX], document_id[512], canonical[ANDROID_DATA_NAME_MAX];
-        char mime[128];
+        char name[ANDROID_DATA_NAME_MAX] = {0}, document_id[512] = {0};
+        char canonical[ANDROID_DATA_NAME_MAX] = {0}, mime[128] = {0};
         if (SafClear(env)) goto cleanup;
         if (++rows > MAX_FOLDER_ENTRIES) {
             (void)Error(error, error_size, "The selected folder has too many entries.");
@@ -295,15 +322,23 @@ static bool SafCollectTree(JNIEnv *env, const char *tree_text,
         jname = (jstring)(*env)->CallObjectMethod(env, cursor, get_string, name_col);
         jdoc_id = (jstring)(*env)->CallObjectMethod(env, cursor, get_string, id_col);
         if (SafClear(env)) goto cleanup;
-        if (!jname || !jdoc_id) goto next_entry;
-        if (!SafString(env, jname, name, sizeof(name)) ||
-            !SafString(env, jdoc_id, document_id, sizeof(document_id))) goto cleanup;
+        if (!jdoc_id) goto next_entry;
+        if (!SafString(env, jdoc_id, document_id, sizeof(document_id))) goto cleanup;
+        if (jname && !SafString(env, jname, name, sizeof(name))) goto cleanup;
+        /* Some OEM providers omit display_name even when it is projected. The
+           document_id returned by the provider is an authoritative child name
+           source; it is not guessed from the tree URI. */
+        if (!*name) AndroidData_CanonicalName(document_id, name);
+        if (!*name) goto next_entry;
         if (mime_col >= 0) {
             jmime = (jstring)(*env)->CallObjectMethod(env, cursor, get_string, mime_col);
             if (SafClear(env)) goto cleanup;
             if (jmime && SafString(env, jmime, mime, sizeof(mime)) && strstr(mime, "directory")) goto next_entry;
         }
         int index = AndroidData_MatchRequiredName(name, canonical);
+        SDL_Log("Android data: SAF row %u name=%s id=%s mime=%s match=%s",
+                rows, name, document_id, *mime ? mime : "(none)",
+                index >= 0 ? required_files[index] : "(none)");
         if (index < 0) goto next_entry; /* unrelated files are ignored */
         if (seen[index]) {
             (void)Error(error, error_size, "Duplicate WL6 filename in the folder.");
@@ -348,6 +383,9 @@ cleanup:
     if (mime_key) (*env)->DeleteLocalRef(env, mime_key);
     if (id_key) (*env)->DeleteLocalRef(env, id_key);
     if (name_key) (*env)->DeleteLocalRef(env, name_key);
+    if (projection) (*env)->DeleteLocalRef(env, projection);
+    if (columns) (*env)->DeleteLocalRef(env, columns);
+    if (string_class) (*env)->DeleteLocalRef(env, string_class);
     if (cursor) {
         if (close_cursor) (*env)->CallVoidMethod(env, cursor, close_cursor);
         (*env)->DeleteLocalRef(env, cursor);
@@ -555,7 +593,12 @@ bool AndroidData_ImportDocuments(const android_data_document_t *documents, unsig
     if (!SiblingPath(destination, ".stage", stage, sizeof(stage)) ||
         !SiblingPath(destination, ".backup", backup, sizeof(backup)))
         return Error(error, error_size, "Game-data import path is too long.");
-    if (!AndroidData_Recover(destination, error, error_size)) return false;
+    SDL_Log("Android data: import begins with %u documents into %s.", count, destination);
+    if (!AndroidData_Recover(destination, error, error_size)) {
+        SDL_Log("Android data: recovery FAILED: %s", *error ? error : "unknown error");
+        return false;
+    }
+    SDL_Log("Android data: recovery complete; preparing staging directory.");
     (void)RemoveTree(stage);
     if (!SDL_CreateDirectory(stage) && !PathExists(stage))
         return Error(error, error_size, "Cannot create game-data staging storage.");
@@ -581,9 +624,12 @@ bool AndroidData_ImportDocuments(const android_data_document_t *documents, unsig
             return Error(error, error_size, "Game-data staging path is too long.");
         }
         if (!CopyDocument(documents[i].source, path, &total, error, error_size)) {
+            SDL_Log("Android data: copy of %s FAILED: %s", name,
+                    *error ? error : "unknown error");
             (void)RemoveTree(stage);
             return false;
         }
+        SDL_Log("Android data: staged %s (%zu bytes imported so far).", name, total);
         seen[index] = true;
     }
     for (size_t i = 0; i < REQUIRED_COUNT; ++i) {
@@ -592,16 +638,21 @@ bool AndroidData_ImportDocuments(const android_data_document_t *documents, unsig
         return Error(error, error_size, "The selection is incomplete. Select a folder containing all eight WL6 files.");
     }
     WriteSources(stage, documents, count);
+    SDL_Log("Android data: all eight WL6 files staged; validating archive structure.");
     if (!CA_ValidateDirectory(stage)) {
         char message[512];
         (void)SDL_snprintf(message, sizeof(message), "Incompatible WL6 data: %s", CA_Error());
+        SDL_Log("Android data: validation FAILED: %s", message);
         (void)RemoveTree(stage);
         return Error(error, error_size, message);
     }
+    SDL_Log("Android data: validation passed; committing staged dataset.");
     if (!CommitDataset(stage, destination, backup)) {
+        SDL_Log("Android data: commit FAILED; existing valid data was kept.");
         (void)RemoveTree(stage);
         return Error(error, error_size, "Cannot commit game data; previous data was kept.");
     }
+    SDL_Log("Android data: commit completed into %s.", destination);
     return true;
 }
 
@@ -629,69 +680,82 @@ static bool EnsurePrivateDirectory(char *error, size_t error_size)
     return true;
 }
 
-typedef enum { PICKER_NONE = 0, PICKER_FOLDER, PICKER_FILES } picker_kind;
 static char selected[MAX_SELECTED][MAX_URI];
 static unsigned selected_count;
 static char folder_sources[REQUIRED_COUNT][MAX_URI];
 static char folder_names[REQUIRED_COUNT][ANDROID_DATA_NAME_MAX];
 static android_data_document_t folder_documents[REQUIRED_COUNT];
 static unsigned folder_document_count;
-static picker_kind active_picker;
 static SDL_AtomicInt dialog_done;
-static int dialog_result; /* 1 ok, -1 dialog error, -2 cancelled */
+static int dialog_result; /* 1 ok, -1 error, -2 cancelled */
 static char dialog_error[256];
 
-static void SDLCALL DialogCallback(void *userdata, const char *const *filelist, int filter)
+static void StorePickerResult(int result, const char *uri, const char *message)
 {
-    (void)userdata;
-    (void)filter;
     selected_count = 0;
-    dialog_result = -2;
+    dialog_result = result;
     dialog_error[0] = 0;
-    if (filelist && *filelist) {
-        for (unsigned i = 0; i < MAX_SELECTED && filelist[i]; ++i) {
-            (void)SDL_strlcpy(selected[i], filelist[i], sizeof(selected[i]));
-            ++selected_count;
-        }
-        dialog_result = selected_count ? 1 : -2;
-    } else if (!filelist) {
-        dialog_result = -1;
-        (void)SDL_strlcpy(dialog_error, SDL_GetError(), sizeof(dialog_error));
+    if (uri && *uri) {
+        (void)SDL_strlcpy(selected[0], uri, sizeof(selected[0]));
+        selected_count = 1;
     }
+    if (message) (void)SDL_strlcpy(dialog_error, message, sizeof(dialog_error));
+    /* Publish the result last: PollImport only reads it after seeing this. */
     SDL_SetAtomicInt(&dialog_done, 1);
 }
 
-static bool StartPicker(picker_kind kind, char *error, size_t error_size)
+/* Java calls this with the ACTION_OPEN_DOCUMENT_TREE result. It owns its
+   request code, so SDL's file-dialog state and its null-data path are never
+   involved. */
+JNIEXPORT void JNICALL
+Java_com_gibbyte_wolf3drevive_Wolf3DActivity_nativeOnGameDataTree(JNIEnv *env, jclass clazz,
+                                                                  jint request_code, jint result_code,
+                                                                  jstring tree_uri, jstring error_text)
 {
-    const char *label = kind == PICKER_FOLDER ? "folder picker" : "file picker";
-    selected_count = 0;
-    folder_document_count = 0;
-    dialog_result = 0;
-    dialog_error[0] = 0;
-    active_picker = kind;
-    SDL_SetAtomicInt(&dialog_done, 0);
-    if (kind == PICKER_FOLDER) {
-#if SDL_VERSION_ATLEAST(3, 2, 0)
-        SDL_ShowOpenFolderDialog(DialogCallback, NULL, NULL, NULL, false);
-#else
-        return Error(error, error_size, "This SDL3 build cannot select folders.");
-#endif
+    (void)clazz;
+    char uri[MAX_URI] = {0};
+    char message[256] = {0};
+    if (request_code != (jint)SAF_REQUEST_GAME_DATA_TREE) {
+        SDL_Log("Android data: ignored SAF result for foreign request %d.", (int)request_code);
+        return;
+    }
+    if (tree_uri) (void)SafString(env, tree_uri, uri, sizeof(uri));
+    if (error_text) (void)SafString(env, error_text, message, sizeof(message));
+    (void)SafClear(env);
+    SDL_Log("Android data: SAF tree result request=%d result=%d uri=%s error=%s",
+            (int)request_code, (int)result_code, *uri ? uri : "(none)",
+            *message ? message : "(none)");
+    if (result_code == (jint)ANDROID_RESULT_OK && *uri) {
+        StorePickerResult(1, uri, NULL);
+    } else if (*message) {
+        StorePickerResult(-1, NULL, message);
     } else {
-        /* Compatibility fallback: SDL accepts extension names or one lone "*".
-           Android SAF must show every user-owned WL6 spelling; validation stays
-           application-side. */
-        const SDL_DialogFileFilter filters[] = { { "All files", "*" } };
-        SDL_ShowOpenFileDialog(DialogCallback, NULL, NULL, filters, 1, NULL, true);
+        StorePickerResult(-2, NULL,
+            "Game-data folder selection was cancelled. Choose a different folder to try again.");
     }
-    /* A synchronous folder failure must reach PollImport so it can switch to
-       the fallback picker. A synchronous file-picker failure is terminal. */
-    if (kind == PICKER_FILES && SDL_GetAtomicInt(&dialog_done) && dialog_result == -1) {
-        char message[256];
-        (void)SDL_snprintf(message, sizeof(message), "Cannot open the %s: %s",
-                           label, *dialog_error ? dialog_error : SDL_GetError());
-        SDL_SetAtomicInt(&dialog_done, 0);
-        return Error(error, error_size, message);
+}
+
+static bool StartTreePicker(char *error, size_t error_size)
+{
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject activity = (jobject)SDL_GetAndroidActivity();
+    jclass activity_class = NULL;
+    jmethodID request_method = NULL;
+    bool ok = false;
+
+    if (!env || !activity) return Error(error, error_size, "Android activity is unavailable.");
+    activity_class = (*env)->GetObjectClass(env, activity);
+    request_method = (*env)->GetMethodID(env, activity_class, "showGameDataFolderPicker", "()V");
+    if (!request_method || SafClear(env)) {
+        if (activity_class) (*env)->DeleteLocalRef(env, activity_class);
+        return Error(error, error_size, "Android activity has no SAF folder-picker entry point.");
     }
+    (*env)->CallVoidMethod(env, activity, request_method);
+    ok = !SafClear(env);
+    (*env)->DeleteLocalRef(env, activity_class);
+    if (!ok) return Error(error, error_size, "Android could not start the folder picker.");
+    SDL_Log("Android data: requested ACTION_OPEN_DOCUMENT_TREE (request %d).",
+            SAF_REQUEST_GAME_DATA_TREE);
     return true;
 }
 #endif /* __ANDROID__ */
@@ -706,8 +770,11 @@ bool AndroidData_Resolve(const char *requested, char *out, size_t out_size,
 #ifdef __ANDROID__
     if (!EnsurePrivateDirectory(error, error_size)) return false;
     if (!AndroidData_Recover(private_dir, error, error_size)) return false;
-    if (AndroidData_ValidateDirectory(private_dir) && CA_ValidateDirectory(private_dir))
+    if (AndroidData_ValidateDirectory(private_dir) && CA_ValidateDirectory(private_dir)) {
+        SDL_Log("Android data: existing private WL6 installation is valid; loading it without a picker.");
         return CopyText(out, out_size, private_dir);
+    }
+    SDL_Log("Android data: private WL6 installation is absent or incomplete.");
     return Error(error, error_size,
         "Wolf3D Revive needs valid WL6 files from your own copy. Choose the folder containing all eight files to repair the installation.");
 #else
@@ -721,14 +788,10 @@ bool AndroidData_BeginImport(char *error, size_t error_size)
 #ifdef __ANDROID__
     if (SDL_GetAtomicInt(&dialog_done)) {
         (void)SDL_CompareAndSwapAtomicInt(&dialog_done, 1, 0);
-        if (dialog_result == 1) return true;
     }
     if (!EnsurePrivateDirectory(error, error_size)) return false;
-#if SDL_VERSION_ATLEAST(3, 2, 0)
-    return StartPicker(PICKER_FOLDER, error, error_size);
-#else
-    return StartPicker(PICKER_FILES, error, error_size);
-#endif
+    SDL_Log("Android data: no complete WL6 installation; starting native SAF picker.");
+    return StartTreePicker(error, error_size);
 #else
     (void)error; (void)error_size;
     return false;
@@ -750,53 +813,49 @@ int AndroidData_PollImport(char *out, size_t out_size, char *error, size_t error
     if (!SDL_GetAtomicInt(&dialog_done)) return 0;
     if (!SDL_CompareAndSwapAtomicInt(&dialog_done, 1, 0)) return 0;
     if (dialog_result == -2) {
-        if (error && error_size) (void)SDL_strlcpy(error,
+        if (error && error_size && !*error) (void)SDL_strlcpy(error,
             "Game-data selection was cancelled. Choose a different folder to try again.", error_size);
+        SDL_Log("Android data: SAF picker was cancelled; awaiting retry.");
         return -2;
     }
     if (dialog_result == -1) {
-        if (active_picker == PICKER_FOLDER) {
-            SDL_Log("Folder picker unavailable; using multi-file fallback: %s",
-                    *dialog_error ? dialog_error : SDL_GetError());
-            if (!StartPicker(PICKER_FILES, error, error_size)) return -1;
-            return 0;
-        }
-        if (error && error_size) {
-            (void)SDL_snprintf(error, error_size, "File picker failed: %s",
-                               *dialog_error ? dialog_error : SDL_GetError());
-        }
+        if (error && error_size && !*error)
+            (void)SDL_snprintf(error, error_size, "Folder picker failed: %s",
+                               *dialog_error ? dialog_error : "unknown error");
+        SDL_Log("Android data: SAF picker error: %s",
+                *dialog_error ? dialog_error : (*error ? error : "unknown error"));
         return -1;
     }
-    if (!EnsurePrivateDirectory(error, error_size)) return -1;
-    android_data_document_t file_documents[MAX_SELECTED];
-    android_data_document_t *documents = file_documents;
-    unsigned count = 0;
-    if (active_picker == PICKER_FOLDER) {
-        if (selected_count != 1 || !selected[0][0])
-            return Error(error, error_size, "No folder was selected.");
-        JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
-        int tree = SafIsTreeUri(env, selected[0], error, error_size);
-        if (tree < 0) return -1;
-        if (tree == 0) {
-            /* The installed AAR's SDLActivity opens ACTION_OPEN_DOCUMENT for
-               every dialog type. Do not treat that file URI as a folder. */
-            SDL_Log("Folder picker unsupported by this SDL3 AAR; using multi-file fallback.");
-            if (!StartPicker(PICKER_FILES, error, error_size)) return -1;
-            return 0;
-        }
-        if (!SafCollectTree(env, selected[0], folder_documents, folder_sources,
-                            folder_names, &folder_document_count, error, error_size)) return -1;
-        documents = folder_documents;
-        count = folder_document_count;
-    } else {
-        for (unsigned i = 0; i < selected_count; ++i) {
-            file_documents[i].source = selected[i];
-            file_documents[i].display_name = NULL; /* resolved via DocumentsContract */
-        }
-        count = selected_count;
+    if (dialog_result != 1 || selected_count != 1 || !selected[0][0])
+        return Error(error, error_size, "Android returned no usable folder selection.");
+
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    SDL_Log("Android data: SAF result accepted; checking document tree URI.");
+    int tree = SafIsTreeUri(env, selected[0], error, error_size);
+    if (tree < 0) return -1;
+    if (tree == 0)
+        return Error(error, error_size,
+            "The selected item is not a document tree. Choose a folder, not a file.");
+
+    if (!SafCollectTree(env, selected[0], folder_documents, folder_sources,
+                        folder_names, &folder_document_count, error, error_size)) {
+        SDL_Log("Android data: SAF enumeration FAILED: %s",
+                *error ? error : "unknown error");
+        return -1;
     }
-    if (!AndroidData_ImportDocuments(documents, count, private_dir, error, error_size)) return -1;
-    if (!AndroidData_Resolve(NULL, out, out_size, error, error_size)) return -1;
+    SDL_Log("Android data: SAF enumeration found all eight required WL6 documents.");
+    if (!EnsurePrivateDirectory(error, error_size)) return -1;
+    if (!AndroidData_ImportDocuments(folder_documents, folder_document_count,
+                                     private_dir, error, error_size)) {
+        SDL_Log("Android data: import FAILED: %s", *error ? error : "unknown error");
+        return -1;
+    }
+    if (!AndroidData_Resolve(NULL, out, out_size, error, error_size)) {
+        SDL_Log("Android data: post-import resolution FAILED: %s",
+                *error ? error : "unknown error");
+        return -1;
+    }
+    SDL_Log("Android data: import complete; engine will start from %s", out);
     return 1;
 #else
     (void)out; (void)out_size; (void)error; (void)error_size;
