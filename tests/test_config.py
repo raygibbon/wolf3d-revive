@@ -49,6 +49,16 @@ class ConfigTests(unittest.TestCase):
         self.write('[display]\nrenderer="invalid"\nrender_auto=1\nrender_width=1234\nrender_height=999\naspect_ratio="0:0"\nfilter="cubic"\nsmooth_rendering="yes"\nvsync="yes"\n')
         s=self.run_config();self.assertEqual((s['high_resolution'],s['render_auto'],s['render_width'],s['render_height'],s['aspect'],s['linear'],s['vsync'],s['smooth']),(0,0,640,480,0,0,0,0))
 
+    def test_touch_defaults(self):
+        s=self.run_config();self.assertEqual(s['touch'],{'visibility':0,'opacity':65,'size':100,'deadzone':30,'sensitivity':10,'invert':0})
+    def test_touch_load_clamp_and_save_roundtrip(self):
+        self.write('[touch]\nvisibility="always"\nopacity=42\nsize=130\ndeadzone=55\nsensitivity=17\ninvert_horizontal=true\n')
+        s=self.run_config();self.assertEqual(s['touch'],{'visibility':1,'opacity':42,'size':130,'deadzone':55,'sensitivity':17,'invert':1})
+        self.run_config('migrate');parsed=tomllib.loads(self.path.read_text())['touch']
+        self.assertEqual(parsed,{'visibility':'always','opacity':42,'size':130,'deadzone':55,'sensitivity':17,'invert_horizontal':True})
+        s=self.run_config('touch');self.assertEqual(s['touch'],{'visibility':1,'opacity':42,'size':130,'deadzone':55,'sensitivity':17,'invert':1})
+        self.write('[touch]\nvisibility="bogus"\nopacity=5\nsize=999\ndeadzone=200\nsensitivity=0\ninvert_horizontal="yes"\n')
+        s=self.run_config();self.assertEqual(s['touch'],{'visibility':0,'opacity':65,'size':100,'deadzone':30,'sensitivity':10,'invert':0})
     def test_obsolete_frame_limit_migration(self):
         self.write('[display]\nsmooth_rendering=true\npresentation_fps=165\n')
         state=self.run_config('migrate');self.assertTrue(state['smooth'])

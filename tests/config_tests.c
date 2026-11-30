@@ -2,6 +2,7 @@
 #include "platform/config_file.h"
 #include "platform/save_file.h"
 #include "platform/sdl_video.h"
+#include "platform/touch_overlay.h"
 #include "engine/WL_CONTROLS.h"
 #include "engine/WL_MAIN.h"
 #include "engine/WL_MENU.h"
@@ -45,7 +46,9 @@ static void JSON(config_result result)
         for(unsigned a=0;a<CT_ACTIONS;++a) printf("%s[%u,%u]",a?",":"",p.binding[a][0],p.binding[a][1]);
         printf("]}");
     }
-    puts("]}");
+    touch_config t;TouchConfig_Get(&t);
+    printf("],\"touch\":{\"visibility\":%u,\"opacity\":%u,\"size\":%u,\"deadzone\":%u,\"sensitivity\":%u,\"invert\":%d}}\n",
+           t.visibility,t.opacity,t.size,t.deadzone,t.sensitivity,t.invert?1:0);
 }
 static void Seed(void)
 {
@@ -100,6 +103,13 @@ static void Display(void)
     VL_TestExpireDisplayRequest();Pump();CHECK(VL_DisplayGet(&d) && !d.pending && !d.fullscreen);CHECK(Config_Save(directory));n=Read(bytes);CHECK(n<sizeof(bytes));bytes[n]=0;CHECK(strstr(bytes,"fullscreen = false"));
     JSON(CONFIG_LOADED);
 }
+static void Touch(void)
+{
+    touch_config touch={TOUCH_VISIBILITY_ALWAYS,42,130,55,17,true};
+    CHECK(TouchConfig_Set(&touch));CHECK(Config_Save(directory));
+    touch_config cleared={0};CHECK(!TouchConfig_Set(&(touch_config){3,50,100,30,10,false}));
+    CHECK(TouchConfig_Set(&cleared));CHECK(Config_Load(directory)==CONFIG_LOADED);JSON(CONFIG_LOADED);
+}
 static void Fuzz(void)
 {
     uint32_t random=12345;unsigned char bytes[300];unsigned rng=US_RndIndex();
@@ -132,6 +142,7 @@ int main(int argc,char **argv)
     else if(!strcmp(mode,"atomic")) Atomic();
     else if(!strcmp(mode,"profiles")) Profiles();
     else if(!strcmp(mode,"display")) Display();
+    else if(!strcmp(mode,"touch")) Touch();
     else if(!strcmp(mode,"fuzz")) Fuzz();
     else if(!strcmp(mode,"paths")) {
         CHECK(Config_Load(NULL)==CONFIG_IO_ERROR && !Config_Save(NULL));char longpath[5000];memset(longpath,'a',sizeof(longpath)-1);longpath[sizeof(longpath)-1]=0;
