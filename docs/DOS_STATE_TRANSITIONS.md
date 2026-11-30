@@ -117,7 +117,7 @@ Close with: Retain intentional separation and test original saying selection pre
 
 The current wide-accumulator ×4 FM gain, synth and native volume controls are not calibrated against physical OPL/Sound Blaster output. Scheduling/priority tests do not establish loudness parity. DOS UpdateFace skips RNG while GETGATLINGSND is playing; the native engine intentionally retains audio-independent face/RNG updates. The four reference demos use DOS sound off. DOS Died also calls SD_WaitSoundDone after acknowledgement; native death has no separate sound-completion gate. The existing fizzle/wait usually outlasts the effect, but early acknowledgement versus FM completion is not independently verified.
 
-Source/implementation: [CP_Sound](../WOLFSRC/WL_MENU.C#L67); [BeginSoundSettings](../src/engine/WL_MENU.c#L286)
+Source/implementation: [CP_Sound](../WOLFSRC/WL_MENU.C#L67); [BeginSoundSettings](../src/engine/WL_MENU.c#L315)
 
 Rows: death-ack, panel-sound, return-sound, game-sound, sound-game.
 
@@ -284,7 +284,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Episode artwork and six rows.
 - **Sound/music:** Menu selection sound.
 - **Input/state:** Fresh arrows/hotkeys/Enter/Space; Escape returns; clear pending gameplay input.
-- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L332); [DrawNewSelection](../src/engine/WL_MENU.c#L190)
+- **Revive:** [StepDemoLoop](../src/engine/WL_MAIN.c#L332); [DrawNewSelection](../src/engine/WL_MENU.c#L219)
 - **Regression evidence:** [classic](#classic). Open findings: presentation.
 
 #### episode-difficulty: episode → difficulty
@@ -1030,7 +1030,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Original sound labels plus independent native volumes
 - **Sound/music:** Menu effects; boss key mutes music.
 - **Input/state:** Fresh arrows/hotkeys/Enter/Space; Escape returns; clear pending gameplay input.
-- **Revive:** [BeginSoundSettings](../src/engine/WL_MENU.c#L286)
+- **Revive:** [BeginSoundSettings](../src/engine/WL_MENU.c#L315)
 - **Regression evidence:** [audio](#audio). Open findings: audio, presentation.
 
 #### return-sound: sound → menu
@@ -1300,7 +1300,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Original sound labels plus independent native volumes
 - **Sound/music:** Menu effects; boss key mutes music.
 - **Input/state:** Fresh arrows/hotkeys/Enter/Space; Escape returns; clear pending gameplay input.
-- **Revive:** [BeginSoundSettings](../src/engine/WL_MENU.c#L286)
+- **Revive:** [BeginSoundSettings](../src/engine/WL_MENU.c#L315)
 - **Regression evidence:** [audio](#audio). Open findings: audio, presentation.
 
 #### sound-game: sound → gameplay

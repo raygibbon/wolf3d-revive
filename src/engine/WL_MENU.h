@@ -3,6 +3,7 @@
 #define WL_MENU_H
 #include <stdbool.h>
 #include <stdint.h>
+#include "WL_UI_CANVAS.h"
 #include "game_definition.h"
 #define BORDCOLOR 0x29
 #define BORD2COLOR 0x23
@@ -16,8 +17,19 @@ enum { newgame, newlevel, loadlevel, savelevel, soundmenu, control, loadgame,
     savegame, changeview, viewscores, backtodemo, quit, MENU_COUNT };
 typedef struct { int x, y, amount, curpos, indent; } CP_iteminfo;
 typedef struct { int active; const char *string; } CP_itemtype;
+/* One authoritative 320x200 layout for main-menu drawing and hit-testing.
+   The Enhanced canvas derives its design-space cells from these legacy
+   coordinates; no second menu layout is added. */
+typedef struct {
+    wl_ui_rect window;
+    int text_x, cursor_x;
+    int first_row_y, row_pitch, rows;
+} wl_main_menu_geometry;
 extern CP_iteminfo MainItems;
 extern CP_itemtype MainMenu[MENU_COUNT];
+const wl_main_menu_geometry *WL_MainMenuGeometry(void);
+bool WL_MainMenuRowRect(int row, wl_ui_rect *rect);
+bool WL_MainMenuHitTest(int x, int y, int *row);
 int MenuCursorPicture(void);
 int MenuNavigation(void); /* Up/down edges and original 20-tick held repeat. */
 void MenuCursorMoved(void);

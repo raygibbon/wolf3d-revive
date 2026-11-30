@@ -16,7 +16,33 @@
 #include <ctype.h>
 #include <string.h>
 #include <stdio.h>
-enum { MAIN_MENU_TOP=35,MAIN_MENU_ROW=12 };
+enum { MAIN_MENU_TOP=35,MAIN_MENU_ROW=12,MAIN_MENU_LEFT=68,MAIN_MENU_TEXT_X=100,
+       MAIN_MENU_CURSOR_X=72 };
+static const wl_main_menu_geometry main_menu_geometry = {
+    { MAIN_MENU_LEFT, MAIN_MENU_TOP-3, 178, MAIN_MENU_ROW*MENU_COUNT+6 },
+    MAIN_MENU_TEXT_X, MAIN_MENU_CURSOR_X, MAIN_MENU_TOP, MAIN_MENU_ROW, MENU_COUNT
+};
+const wl_main_menu_geometry *WL_MainMenuGeometry(void) { return &main_menu_geometry; }
+bool WL_MainMenuRowRect(int row, wl_ui_rect *rect)
+{
+    const wl_main_menu_geometry *geometry = WL_MainMenuGeometry();
+    if (!rect || row < 0 || row >= geometry->rows) return false;
+    *rect = (wl_ui_rect){ geometry->window.x,
+                          geometry->window.y + row * geometry->row_pitch,
+                          geometry->window.width, geometry->row_pitch };
+    return true;
+}
+bool WL_MainMenuHitTest(int x, int y, int *row)
+{
+    const wl_main_menu_geometry *geometry = WL_MainMenuGeometry();
+    const wl_ui_rect *window = &geometry->window;
+    if (!row || x < window->x || y < window->y ||
+        x >= window->x + window->width || y >= window->y + window->height) return false;
+    int candidate = (y - window->y) / geometry->row_pitch;
+    if (candidate < 0 || candidate >= geometry->rows) return false;
+    *row = candidate;
+    return true;
+}
 CP_iteminfo MainItems = {76, MAIN_MENU_TOP, MENU_COUNT, viewscores, 24};
 CP_itemtype MainMenu[MENU_COUNT] = {
     {0,"New Game"}, {0,"New Level"}, {0,"Load Level"}, {0,"Save Level"},
@@ -69,18 +95,22 @@ void DrawWindow(int x, int y, int w, int h, w3r_byte color)
 }
 bool DrawMainMenu(void)
 {
+    const wl_main_menu_geometry *geometry = WL_MainMenuGeometry();
     ClearMScreen();
     if (!VWB_DrawPic(112,184,C_MOUSELBACKPIC)) return false;
     DrawStripes(10);
     if (!VWB_DrawPic(84,0,C_OPTIONSPIC)) return false;
-    DrawWindow(68,32,178,MAIN_MENU_ROW*MENU_COUNT+6,BKGDCOLOR);
-    fontnumber = 1; WindowX = 100;
+    DrawWindow(geometry->window.x,geometry->window.y,geometry->window.width,
+               geometry->window.height,BKGDCOLOR);
+    fontnumber = 1; WindowX = geometry->text_x;
     for (int i = 0; i < MENU_COUNT; ++i) {
         fontcolor = MainMenu[i].active ? (i == MainItems.curpos ? HIGHLIGHT : TEXTCOLOR) : DEACTIVE;
-        PrintX = 100; PrintY = MAIN_MENU_TOP + i * MAIN_MENU_ROW;
+        PrintX = geometry->text_x;
+        PrintY = geometry->first_row_y + i * geometry->row_pitch;
         if (!US_Print(MainMenu[i].string)) return false;
     }
-    return VWB_DrawPic(72,MAIN_MENU_TOP-2 + MainItems.curpos * MAIN_MENU_ROW,shape);
+    return VWB_DrawPic(geometry->cursor_x,
+                       geometry->first_row_y-2 + MainItems.curpos * geometry->row_pitch,shape);
 }
 bool SetupControlPanel(uint64_t ticks)
 {
@@ -99,11 +129,10 @@ bool SetupControlPanel(uint64_t ticks)
 }
 bool WL_MenuSelectRow(int x,int y)
 {
-    /* DrawWindow(68,32,178,MAIN_MENU_ROW*MENU_COUNT+6), rows at y=35+i*12.
-       Hit bands reuse that geometry; no Android-only menu layout is added. */
-    if(x<68 || x>=246) return false;
-    int row=(y-(MAIN_MENU_TOP-3))/MAIN_MENU_ROW;
-    if(row<0 || row>=MENU_COUNT || !MainMenu[row].active) return false;
+    /* Drawing and hit-testing consume the same legacy geometry. The Enhanced
+       canvas and Android tap transforms must still invert to these pixels. */
+    int row=0;
+    if(!WL_MainMenuHitTest(x,y,&row) || !MainMenu[row].active) return false;
     MainItems.curpos=row;MenuCursorMoved();return true;
 }
 static void MoveGun(int direction)
