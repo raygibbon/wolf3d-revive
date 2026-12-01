@@ -14,11 +14,12 @@ typedef uint64_t w3r_finger_id;
 /* Explicit touch input context. The overlay owns a control only in gameplay;
    menus own navigation controls; informational screens (standalone startup
    artwork) own plain tap/keyboard input and must not render or consume virtual
-   controls. */
+   controls; the workshop editor owns its live editing controls. */
 enum {
     TOUCH_CONTEXT_GAMEPLAY=0,
     TOUCH_CONTEXT_MENU,
-    TOUCH_CONTEXT_INFORMATIONAL
+    TOUCH_CONTEXT_INFORMATIONAL,
+    TOUCH_CONTEXT_WORKSHOP
 };
 
 void TouchOverlay_SetContext(int context);

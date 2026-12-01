@@ -474,6 +474,30 @@ static void TouchContextPresentation(void)
     CHECK((TouchOverlay_ConsumeUI(NULL))==(unsigned)0);
     TouchOverlay_FingerUp(502,false);TouchOverlay_ClearAll();
 
+    /* A context transition must cancel any held control before the new context
+       takes over; no movement or firing may survive into another context. */
+    TouchOverlay_SetContext(TOUCH_CONTEXT_GAMEPLAY);
+    TouchOverlay_SetLayout(960,720,0,0,960,720);
+    TouchOverlay_SetMenuMode(false);TouchOverlay_ClearAll();
+    float mx2,my2,mr2;CHECK(TouchOverlay_ControlBounds(W3R_TOUCH_MOVE,&mx2,&my2,&mr2) && mr2>0.0f);
+    TouchOverlay_FingerDown(503,mx2/(float)960,my2/(float)720);
+    TouchOverlay_Pump();
+    CHECK(TouchOverlay_FingerHeld(503));
+    TouchOverlay_SetContext(TOUCH_CONTEXT_INFORMATIONAL);
+    CHECK(!TouchOverlay_FingerHeld(503));
+    TouchOverlay_FingerUp(503,false);TouchOverlay_ClearAll();
+    TouchOverlay_Pump();
+    CHECK((TouchOverlay_ConsumeUI(NULL))==(unsigned)0);
+
+    TouchOverlay_SetContext(TOUCH_CONTEXT_WORKSHOP);
+    CHECK(TouchOverlay_Context()==TOUCH_CONTEXT_WORKSHOP);
+    TouchOverlay_SetLayout(960,720,0,0,960,720);
+    TouchOverlay_SetMenuMode(false);TouchOverlay_ClearAll();
+    TouchOverlay_FingerDown(504,mx/(float)960,my/(float)720);
+    TouchOverlay_Pump();
+    CHECK((TouchOverlay_ConsumeUI(NULL))==(unsigned)0);
+    TouchOverlay_FingerUp(504,false);TouchOverlay_ClearAll();
+
     TouchOverlay_SetContext(TOUCH_CONTEXT_MENU);
     CHECK(TouchOverlay_Context()==TOUCH_CONTEXT_MENU);
 }

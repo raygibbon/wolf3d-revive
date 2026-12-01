@@ -86,8 +86,8 @@ void TouchOverlay_SetMenuMode(bool menu)
 void TouchOverlay_SetContext(int new_context)
 {
     if(context!=new_context) { context=new_context;TouchOverlay_ClearAll(); }
-    /* Menus and information screens route taps/navigation; gameplay owns the
-       movement/action controls. */
+    /* Menus and information screens route taps/navigation; gameplay and the
+       workshop editor own their live control surfaces. */
     TouchOverlay_SetMenuMode(new_context==TOUCH_CONTEXT_MENU ||
                               new_context==TOUCH_CONTEXT_INFORMATIONAL);
 }

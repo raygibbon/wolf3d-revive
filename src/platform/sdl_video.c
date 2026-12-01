@@ -156,13 +156,6 @@ static bool SDLCALL LifecycleWatch(void *userdata, SDL_Event *event)
     }
     return true;
 }
-static bool MenuLikeState(void)
-{
-    ui_state state=DemoLoopState();
-    if(state==UI_GAME || state==UI_DEMO || state==UI_DONE) return false;
-    if(WL_WorkshopEnabled()) return false;
-    return true;
-}
 /* True only while the original simulation owns the frame: intermission,
    victory and loading presentations keep menu-like touch handling. */
 static bool GameplayPresentation(void)
@@ -172,11 +165,23 @@ static bool GameplayPresentation(void)
     if(!GameRunning()) return false;
     return true;
 }
-static int TouchContextFromState(ui_state state)
+/* One authoritative presentation/input context resolver for the frame. */
+static int PresentationContext(void)
 {
+    ui_state state=DemoLoopState();
+    if(WL_WorkshopEnabled()) return TOUCH_CONTEXT_WORKSHOP;
     if(GameplayPresentation()) return TOUCH_CONTEXT_GAMEPLAY;
     if(WL_UiStartupArtwork(state)) return TOUCH_CONTEXT_INFORMATIONAL;
+    if(state==UI_DEMO || state==UI_DONE) return TOUCH_CONTEXT_INFORMATIONAL;
     return TOUCH_CONTEXT_MENU;
+}
+static bool MenuLikeState(void)
+{
+    ui_state state=DemoLoopState();
+    if(GameplayPresentation()) return false;
+    if(WL_WorkshopEnabled()) return false;
+    if(state==UI_DEMO || state==UI_DONE) return false;
+    return true;
 }
 #if defined(__ANDROID__) || defined(WOLF3D_DISPLAY_TEST)
 /* The physical window -> logical step belongs to SDL; the shared transform
@@ -702,14 +707,14 @@ bool VL_Capture(const char *path)
 {
     SDL_Surface *surface;
     if (!path || !VL_DrawScreen()) return false;
-    /* Logical presentation can make readback report a stale letterboxed
-       surface after a drawable resize. Disable it only for full-output
-       readback and restore the game presentation state afterwards. */
+    /* Read back the logical-scoped content while a logical presentation is
+       active so SDL clips to the logical viewport and excludes letterbox bars;
+       restore the presentation state afterwards. */
     SDL_RendererLogicalPresentation saved_mode;
     int logical_w=0,logical_h=0;
     bool have_presentation=SDL_GetRenderLogicalPresentation(renderer,&logical_w,&logical_h,&saved_mode);
     if(have_presentation &&
-       !SDL_SetRenderLogicalPresentation(renderer,0,0,SDL_LOGICAL_PRESENTATION_DISABLED)) return false;
+       !SDL_SetRenderLogicalPresentation(renderer,logical_w,logical_h,saved_mode)) return false;
     surface = SDL_RenderReadPixels(renderer, NULL);
     if(have_presentation) (void)SDL_SetRenderLogicalPresentation(renderer,logical_w,logical_h,saved_mode);
     if (!surface) return false;
@@ -757,7 +762,7 @@ static void ResetRenderTargets(void)
 bool VL_PollQuit(void)
 {
     SyncCapture();
-    TouchOverlay_SetContext(TouchContextFromState(DemoLoopState()));
+    TouchOverlay_SetContext(PresentationContext());
 #if defined(__ANDROID__) || defined(WOLF3D_TOUCH_COMPOSITION_TEST)
     TouchOverlay_SetMenuMode(MenuLikeState());
     TouchOverlay_SetTapPassthrough(!MenuLikeState() && WL_WorkshopEnabled());
