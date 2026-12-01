@@ -11,6 +11,9 @@
 #include "engine/WL_UI_CANVAS.h"
 #include "engine/WL_UI_PRESENT.h"
 #include "engine/WL_HUD_PRESENT.h"
+#include "engine/WL_ACTOR.h"
+#include "engine/WL_WORKSHOP.h"
+#include "engine/WL_WORKSHOP_PRESENT.h"
 #include "platform/sdl_input.h"
 #include "platform/sdl_video.h"
 #include "platform/touch_overlay.h"
@@ -130,6 +133,14 @@ static void Capture(const char *name)
     const char *dir=getenv("WOLF3D_CAPTURE_DIR");if(!dir) return;
     char p[4096];(void)snprintf(p,sizeof(p),"%s/%s.bmp",dir,name);CHECK(VL_Capture(p));
 }
+#if defined(WOLF3D_TOUCH_COMPOSITION_TEST)
+static void CaptureComposed(const char *name)
+{
+    const char *dir=getenv("WOLF3D_CAPTURE_DIR");if(!dir) return;
+    char p[4096];(void)snprintf(p,sizeof(p),"%s/%s.bmp",dir,name);
+    CHECK(VL_TestCaptureComposed(p));
+}
+#endif
 static void Game(void)
 {
     Display_Connect(VL_DisplayGet,VL_DisplaySet);CHECK(DemoLoopStartup(0,true));Step(11);
@@ -276,7 +287,9 @@ static void TapLegacyPoint(int legacy_x,int legacy_y,int logical_w,int logical_h
         const wl_main_menu_geometry *design=WL_MainMenuDesignGeometry();
         int row=(legacy_y-legacy->first_row_y)/legacy->row_pitch;
         int design_y=design->first_row_y+row*design->row_pitch+design->row_pitch/2;
-        int design_x=design->text_x+(legacy_x-legacy->text_x)*2;
+        /* Native Enhanced rows are not a doubled legacy rectangle: tap inside
+           the authoritative design text column for the same menu row. */
+        int design_x=design->text_x+4;
         CHECK(W3R_UiDesignToLogical(design_x,design_y,logical_w,logical_h,
                                     &logical_x,&logical_y));
     } else {
@@ -297,6 +310,23 @@ static void TapLegacyPoint(int legacy_x,int legacy_y,int logical_w,int logical_h
     CHECK(MainItems.curpos==expected_row);
     CHECK(IN_ConsumePress(sc_Enter));
     IN_ClearKeysDown();
+}
+static void TapDesignPoint(int design_x,int design_y,int logical_w,int logical_h)
+{
+    int logical_x=0,logical_y=0;
+    CHECK(W3R_UiDesignToLogical(design_x,design_y,logical_w,logical_h,
+                                &logical_x,&logical_y));
+    float nx=0.0f,ny=0.0f;NormalizedForLogical(logical_x,logical_y,&nx,&ny);
+    int width=0,height=0;CHECK(SDL_GetWindowSize(window,&width,&height));
+    TouchOverlay_SetLayout(width,height,0,0,width,height);
+    TouchOverlay_SetMenuMode(false);
+    TouchOverlay_SetTapPassthrough(true);TouchOverlay_ClearAll();
+    TouchOverlay_FingerDown(601,nx,ny);
+    float tap_x=0.0f,tap_y=0.0f;
+    CHECK(TouchOverlay_ConsumeTap(&tap_x,&tap_y));
+    VL_TestMenuTap(tap_x,tap_y);
+    TouchOverlay_FingerUp(601,false);TouchOverlay_ClearAll();
+    TouchOverlay_SetTapPassthrough(false);
 }
 static void TapOutsideMenu(int logical_w,int logical_h,bool enhanced)
 {
@@ -438,6 +468,149 @@ static void Interface(void)
     Display_Connect(NULL,NULL);
     puts("Interface switching, shared input convergence, direct taps, renderer reset and world independence passed.");
 }
+/* Post-preload visual evidence. Every capture below comes from the production
+   presentation path after TestFinishLoading(), not from the startup readback. */
+static void Visual(void)
+{
+    Display_Connect(VL_DisplayGet,VL_DisplaySet);
+    CHECK(DemoLoopStartup(0,true));Step(11);CHECK(DemoLoopState()==UI_MENU);
+    /* Headless startup does not run the production game probe, so make the
+       menu entries that need a ready level reachable for the capture matrix. */
+    MainMenu[newgame].active=1;MainMenu[soundmenu].active=1;
+
+    display_settings s=Settings();
+    s.enhanced_ui=false;s.high_resolution=false;
+    s.aspect=1;s.scale=0;s.width=960;s.height=720;Set(s);Pump();
+    CHECK(DemoLoopState()==UI_MENU);
+    Capture("v1-classic-main-menu-4x3");
+
+    s=Settings();
+    s.enhanced_ui=true;s.high_resolution=false;s.render_width=640;s.render_height=480;
+    s.aspect=1;s.scale=0;s.width=960;s.height=720;Set(s);Pump();
+    CHECK(DemoLoopState()==UI_MENU);
+    Capture("v1-enhanced-main-menu-4x3");
+    s.aspect=2;s.scale=0;s.width=1280;s.height=720;Set(s);Resize(1280,720);Pump();
+    Capture("v1-enhanced-main-menu-16x9");
+
+    s.aspect=1;s.scale=0;s.width=960;s.height=720;Set(s);Resize(960,720);Pump();
+    MainItems.curpos=newgame;Tap(SDL_SCANCODE_RETURN);Step(21);
+    CHECK(DemoLoopState()==UI_EPISODE);
+    Capture("v4-enhanced-episode-menu-4x3");
+    Tap(SDL_SCANCODE_RETURN);Step(21);
+    CHECK(DemoLoopState()==UI_DIFFICULTY);
+    Capture("v4-enhanced-difficulty-menu-4x3");
+    Tap(SDL_SCANCODE_ESCAPE);Step(21);CHECK(DemoLoopState()==UI_EPISODE);
+    Tap(SDL_SCANCODE_ESCAPE);Step(21);CHECK(DemoLoopState()==UI_MENU);
+
+    MainItems.curpos=soundmenu;Tap(SDL_SCANCODE_RETURN);Step(21);
+    CHECK(DemoLoopState()==UI_SOUND);
+    Capture("v4-enhanced-sound-menu-4x3");
+    Tap(SDL_SCANCODE_ESCAPE);Step(21);CHECK(DemoLoopState()==UI_MENU);
+
+    MainItems.curpos=viewscores;Tap(SDL_SCANCODE_RETURN);Step(21);
+    CHECK(DemoLoopState()==UI_SCORES);
+    Capture("v4-enhanced-high-scores-4x3");
+    Tap(SDL_SCANCODE_RETURN);Step(21);CHECK(DemoLoopState()==UI_MENU);
+
+    MainItems.curpos=control;Tap(SDL_SCANCODE_RETURN);Step(21);
+    CHECK(DemoLoopState()==UI_CONTROLS);
+    Capture("v4-enhanced-control-menu-4x3");
+    Tap(SDL_SCANCODE_DOWN);Tap(SDL_SCANCODE_DOWN);Tap(SDL_SCANCODE_RETURN);Step(21);
+    CHECK(DemoLoopState()==UI_DISPLAY);
+    Capture("v4-enhanced-display-menu-4x3");
+    Tap(SDL_SCANCODE_ESCAPE);Step(21);Tap(SDL_SCANCODE_ESCAPE);Step(21);
+    CHECK(DemoLoopState()==UI_MENU);
+
+    CHECK(DemoLoopStartGame(ticks));Step(11);CHECK(GameRunning());
+    s=Settings();s.high_resolution=true;s.render_width=640;s.render_height=480;
+    s.aspect=1;s.scale=0;s.width=960;s.height=720;Set(s);Pump();
+    gamestate.weapon=wp_knife;gamestate.bestweapon=wp_knife;gamestate.weaponframe=0;
+    gamestate.health=100;gamestate.ammo=8;gamestate.lives=3;gamestate.keys=0;
+    gamestate.score=0;gamestate.faceframe=0;
+    Step(1);Capture("v3-enhanced-knife-4x3");
+
+    gamestate.weapon=wp_pistol;gamestate.bestweapon=wp_pistol;gamestate.weaponframe=0;
+    Step(1);Capture("v3-enhanced-pistol-4x3");
+
+    gamestate.weapon=wp_machinegun;gamestate.bestweapon=wp_machinegun;gamestate.weaponframe=0;
+    Step(1);Capture("v3-enhanced-machinegun-4x3");
+
+    gamestate.weapon=wp_chaingun;gamestate.bestweapon=wp_chaingun;gamestate.weaponframe=2;
+    gamestate.health=24;gamestate.ammo=57;gamestate.lives=2;gamestate.keys=3;
+    gamestate.score=99999;gamestate.faceframe=2;
+    Step(1);Capture("v2-enhanced-chaingun-hud-4x3");
+    s.aspect=2;s.scale=0;s.width=1280;s.height=720;Set(s);Pump();
+    Capture("v3-enhanced-chaingun-16x9");
+    s.aspect=1;s.scale=0;s.width=960;s.height=720;Set(s);Pump();
+
+    Key(SDL_SCANCODE_PAUSE,true,SDL_KMOD_NONE);Key(SDL_SCANCODE_PAUSE,false,SDL_KMOD_NONE);
+    Step(1);Pump();CHECK(DemoLoopState()==UI_PAUSE);
+    Capture("v4-enhanced-pause-menu-4x3");
+    Tap(SDL_SCANCODE_SPACE);Step(1);Pump();CHECK(DemoLoopState()==UI_GAME);
+
+    Tap(SDL_SCANCODE_ESCAPE);Step(21);CHECK(DemoLoopState()==UI_MENU);
+    MainItems.curpos=savegame;Tap(SDL_SCANCODE_RETURN);Step(21);
+    CHECK(DemoLoopState()==UI_SAVE);
+    Capture("v4-enhanced-save-menu-4x3");
+    Tap(SDL_SCANCODE_ESCAPE);Step(21);CHECK(DemoLoopState()==UI_MENU);
+    MainItems.curpos=loadgame;Tap(SDL_SCANCODE_RETURN);Step(21);
+    CHECK(DemoLoopState()==UI_LOAD);
+    Capture("v4-enhanced-load-menu-4x3");
+    Tap(SDL_SCANCODE_ESCAPE);Step(21);CHECK(DemoLoopState()==UI_MENU);
+
+#ifdef WOLF3D_TOUCH_COMPOSITION_TEST
+    /* Host-side composition evidence for the independent Android overlay.
+       This is not physical-device evidence; it exercises the production
+       full-output overlay pass on top of the real Enhanced menu and gameplay. */
+    touch_config touch;TouchConfig_Defaults(&touch);
+    touch.visibility=TOUCH_VISIBILITY_ALWAYS;touch.style=TOUCH_STYLE_MODERN;
+    CHECK(TouchConfig_Set(&touch));
+    TouchOverlay_SetLayout(960,720,0,0,960,720);
+    TouchOverlay_SetMenuMode(true);Pump();
+    CaptureComposed("v5-android-menu-overlay-4x3");
+    TouchOverlay_SetMenuMode(false);
+    touch.visibility=TOUCH_VISIBILITY_HIDDEN;CHECK(TouchConfig_Set(&touch));
+    MainItems.curpos=backtodemo;Tap(SDL_SCANCODE_RETURN);Step(11);
+    CHECK(DemoLoopState()==UI_GAME);
+    Pump();CaptureComposed("v5-android-gameplay-base-4x3");
+    touch.visibility=TOUCH_VISIBILITY_ALWAYS;CHECK(TouchConfig_Set(&touch));
+    Pump();CaptureComposed("v5-android-gameplay-overlay-4x3");
+    touch.visibility=TOUCH_VISIBILITY_HIDDEN;CHECK(TouchConfig_Set(&touch));
+    TouchOverlay_SetMenuMode(false);
+    Tap(SDL_SCANCODE_ESCAPE);Step(21);CHECK(DemoLoopState()==UI_MENU);
+#endif
+
+    s=Settings();s.enhanced_ui=false;s.high_resolution=false;Set(s);Pump();
+    CHECK(DemoLoopStartGame(ticks));Step(11);CHECK(GameRunning());
+    gamestate.weapon=wp_pistol;gamestate.bestweapon=wp_pistol;gamestate.weaponframe=0;
+    gamestate.health=100;gamestate.ammo=8;gamestate.lives=3;gamestate.keys=0;
+    gamestate.score=0;gamestate.faceframe=0;
+    Pump();Capture("v2-classic-pistol-4x3");
+
+    Tap(SDL_SCANCODE_ESCAPE);Step(21);CHECK(DemoLoopState()==UI_MENU);
+    s=Settings();s.enhanced_ui=true;s.high_resolution=true;s.aspect=1;Set(s);Pump();
+    MainItems.curpos=newlevel;Tap(SDL_SCANCODE_RETURN);Step(21);Step(11);
+    CHECK(DemoLoopState()==UI_GAME);CHECK(WL_WorkshopEnabled());
+    Pump();Capture("v4-enhanced-workshop-hotbar-4x3");
+    WL_WorkshopPickerToggle();Pump();CHECK(WL_WorkshopPickerOpen());
+    Capture("v4-enhanced-workshop-picker-4x3");
+    WL_WorkshopPickerToggle();Pump();
+
+    /* Full touch path: passthrough tap -> logical -> design -> picker/slot. */
+    wl_workshop_design_layout layout;
+    CHECK(WL_WorkshopDesignLayout(640,480,&layout));
+    WL_WorkshopSelectSlot(0);
+    WL_WorkshopPickerToggle();Pump();CHECK(WL_WorkshopPickerOpen());
+    unsigned expected=WL_WorkshopMaterialAt(WL_WorkshopPickerPage()*WL_WORKSHOP_SLOTS+4);
+    TapDesignPoint(layout.cell[4].x+32,layout.cell[4].y+32,
+                   W3R_UI_PRESENT_4X3_W,W3R_UI_PRESENT_4X3_H);
+    CHECK(!WL_WorkshopPickerOpen());
+    CHECK(WL_WorkshopHotbarMaterial(0)==expected);
+    TapDesignPoint(layout.slot[4].x+32,layout.slot[4].y+32,
+                   W3R_UI_PRESENT_4X3_W,W3R_UI_PRESENT_4X3_H);
+    CHECK(WL_WorkshopSelectedSlot()==4);
+    puts("Post-preload visual capture matrix completed.");
+}
 int main(int argc,char **argv)
 {
     CHECK(argc==4);MM_Startup();CHECK(VL_Startup());
@@ -446,6 +619,7 @@ int main(int argc,char **argv)
     else { CHECK(CA_Startup(argv[1]));CHECK(VL_SetPalette(gamepal,768));CHECK(Save_SetDirectory(argv[2]));
         if(!strcmp(argv[3],"transitions")) Transitions();
         else if(!strcmp(argv[3],"interface")) Interface();
+        else if(!strcmp(argv[3],"visual")) Visual();
         else Game();
         GameStop();CA_Shutdown(); }
     VL_Shutdown();MM_Shutdown();CHECK(!MM_TotalBytes());return 0;

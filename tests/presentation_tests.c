@@ -172,8 +172,11 @@ static void EnhancedRender(void)
     CHECK(Hash(enhanced,640*480)==enhanced_hash); /* HUD lives in the UI layer. */
     sample->health=101;CHECK(!WL_RenderSnapshot(&target,depth,640,true,4,3,true,sample,NULL));
     sample->ammo=-1;CHECK(!WL_RenderSnapshot(&target,depth,640,true,4,3,true,sample,NULL));
-    CHECK(WL_HudWeaponWidth(640,480)==256 && WL_HudWeaponWidth(1280,720)==384);
-    CHECK(WL_HudWeaponWidth(640,480)!=(unsigned)(VIEWHEIGHT*480/200/1.2));
+    unsigned view_w=(unsigned)VIEWWIDTH*640U/320U,view_h=(unsigned)VIEWHEIGHT*480U/200U;
+    unsigned weapon_width=WL_HudWeaponWidth(view_w,view_h);
+    CHECK(weapon_width>0 && weapon_width==view_h*5U/6U);
+    CHECK(fabs(WL_HudWeaponCenterY(view_h,weapon_width)+0.6*(double)weapon_width-(double)view_h)<0.01);
+    CHECK(WL_HudWeaponWidth(0,480)==0 && WL_HudWeaponWidth(640,0)==0);
     CHECK(State()==state);
     free(classic);free(enhanced);free(sample);GameStop();
     puts("Enhanced renderer omits the doubled Classic HUD, keeps simulation immutable and scales weapons independently.");

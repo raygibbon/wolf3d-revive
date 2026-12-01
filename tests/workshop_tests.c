@@ -135,6 +135,16 @@ static void TestPickerAssignment(void)
     CHECK(WL_WorkshopHotbarMaterial(2)==10);
     IN_KeyEvent(0x03,true);IN_KeyEvent(0x03,false);WL_WorkshopTick();
     CHECK(WL_WorkshopSelectedSlot()==1);
+    /* Classic status-bar taps use the same material pages and assignment. */
+    CHECK(WL_WorkshopSelectSlot(0));
+    WL_WorkshopPickerToggle();CHECK(WL_WorkshopPickerOpen());
+    unsigned expected=WL_WorkshopMaterialAt(WL_WorkshopPickerPage()*WL_WORKSHOP_SLOTS+6);
+    CHECK(WL_WorkshopLegacyTap(7+6*34+1,181+1));
+    CHECK(!WL_WorkshopPickerOpen());
+    CHECK(WL_WorkshopHotbarMaterial(0)==expected);
+    CHECK(WL_WorkshopLegacyTap(7+5*34+1,181+1));
+    CHECK(WL_WorkshopSelectedSlot()==5);
+    CHECK(!WL_WorkshopLegacyTap(1,100));
     WL_WorkshopSetEnabled(false);
 }
 

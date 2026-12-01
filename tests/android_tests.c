@@ -427,6 +427,14 @@ static void Overlay(void)
     CHECK(!TouchOverlay_ConsumeTap(&nx,&ny));
     TouchOverlay_FingerUp(4,false);TouchOverlay_SetMenuMode(false);
 
+    /* Workshop keeps gameplay controls but forwards taps outside them. */
+    TouchOverlay_SetTapPassthrough(true);TouchOverlay_ClearAll();
+    TouchOverlay_FingerDown(24,0.5f,0.5f);
+    CHECK(TouchOverlay_ConsumeTap(&nx,&ny) && nx>0.49f && nx<0.51f);
+    CHECK(!TouchOverlay_ConsumeTap(&nx,&ny));
+    TouchOverlay_FingerUp(24,false);
+    TouchOverlay_SetTapPassthrough(false);TouchOverlay_ClearAll();
+
     /* Manual Off keeps a visible recovery hotspot; controller hand-off does
        not leave an arbitrary hidden navigation region. */
     config.visibility=TOUCH_VISIBILITY_HIDDEN;CHECK(TouchConfig_Set(&config));TouchOverlay_ClearAll();
@@ -958,8 +966,8 @@ static void UIContext(void)
     /* Enhanced touches use native 640x400 geometry. They hit the same row
        actions and emit the same key stream as mouse/keyboard and Classic taps. */
     const wl_main_menu_geometry *design=WL_MainMenuDesignGeometry();
-    CHECK(design->window.x==180 && design->window.y==151 &&
-          design->window.width==280 && design->window.height==222);
+    CHECK(design->window.x==233 && design->window.y==132 &&
+          design->window.width==174 && design->window.height==236);
     int native_row=-1;
     CHECK(WL_MainMenuDesignHitTest(design->text_x,design->first_row_y+control*design->row_pitch+8,&native_row));
     CHECK(native_row==control);
