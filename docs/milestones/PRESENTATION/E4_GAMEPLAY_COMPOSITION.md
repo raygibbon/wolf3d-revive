@@ -1,19 +1,23 @@
 # E4 — Native Enhanced gameplay composition
 
-Status: **implementation and automated checks PASS; visual approval remains owner review**.
+Status: **automated structural checks PASS; original visual result REJECTED by owner; corrective geometry in [E2E4_VISUAL_REDESIGN.md](E2E4_VISUAL_REDESIGN.md)**.
 
 Base: `c093092` (E3). Branch `feature/android-port`. No merge, push or remote mutation.
+
+> **Corrective supersession.** The Enhanced HUD and weapon geometry in this
+> original E4 record was rejected by the owner and is retained only as
+> history. The authoritative geometry and evidence are in
+> [E2E4_VISUAL_REDESIGN.md](E2E4_VISUAL_REDESIGN.md): panel `{8,348,624,48}`,
+> eight separate 40-row cells, and viewport-derived weapon anchoring
+> (`width = view_height*5/6`, `centre = view_height - 0.6*width`).
 
 ## What changed
 
 - Added `src/engine/WL_HUD_PRESENT.c/.h`, the native 640×400 HUD composer. It writes only into the enabled UI canvas and reads only an immutable presentation snapshot.
 - `wl_present_snapshot` now carries presentation copies of health, ammo, lives, keys, score, face frame and the got-gatling flag. `WL_StatusGotGatling()` exposes the existing flag read-only; no simulation state is written by presentation code.
-- HUD geometry is independent of the original DOS status bar:
-  - panel `{x=8,y=304,w=624,h=88}`
-  - cells `{20,312,168,72}`, `{200,312,228,72}` and `{440,312,176,72}`
-  - three cells show health/face, level/ammo/score, and keys/lives/weapon.
-  - Original WL6 digit, face, key and weapon chunks are reused at explicit scale `2`; no new artwork is introduced.
-- Weapon presentation has its own design-space decision: width `256` design pixels and vertical centre `164`, converted through the corrected 4:3 design content. It is deliberately not derived from the raycaster viewport height (`v.h/1.2`). The previous 6/5 correction was double-applied and is fixed.
+- HUD geometry is independent of the original DOS status bar. The final compact blue bar and its eight cells are documented in the corrective cross-reference above; the original E4 three-cell `{8,304,624,88}` layout is superseded.
+- Original WL6 digit, face, key and weapon chunks are reused at explicit scales; no new artwork is introduced.
+- Weapon presentation has its own design-space decision. The final implementation derives width and centre from the real viewport in `WL_HudWeaponWidth()`/`WL_HudWeaponCenterY()`; the original E4 fixed `256`/`164` values are superseded.
 - `WL_RenderSnapshot()` gained an explicit `enhanced_hud` flag. Enhanced high-resolution gameplay omits the copied Classic status strip, leaving that area as world background for the transparent HUD layer. Classic callers pass `false` and keep the original composition.
 - `sdl_video.c` enables the shared canvas for Enhanced high-resolution gameplay, composes the HUD from the current snapshot (or interpolated snapshot), renders it over the 4:3 corrected content inside the aspect-fitted world scene, and leaves widescreen margins untouched.
 - Classic original, Classic high-resolution and low-resolution gameplay never enable or upload the Enhanced canvas.
@@ -37,13 +41,15 @@ Base: `c093092` (E3). Branch `feature/android-port`. No merge, push or remote mu
 | `python3 -m unittest discover -s tests -p test_display.py -v` without `WOLF3D_DATA` | PASS — 4 tests, 2 owned-data skips |
 | `python3 -m unittest discover -s tests -p test_presentation.py -v` with owned WL6 data | PASS — 3 tests |
 | `python3 -m unittest discover -s tests -p test_display.py -v` with owned WL6 data | PASS — 6 tests |
+| Corrective V1–V5 rerun of canvas/composition/presentation/workshop/display/android suites | PASS — 3/1/3/1/6/19 tests |
+| The same six suites with `SANITIZE=1`, `ASAN_OPTIONS=detect_leaks=0` | PASS — no ASan/UBSan finding |
 
 E4-specific assertions prove that:
 
-- HUD cells lie inside the panel and the design canvas; a cell outside the three-cell range is rejected.
-- Canvas alpha is zero immediately outside the panel and opaque inside it; changing HUD snapshot fields changes the composed layer.
-- Missing or invalid snapshots are rejected without drawing.
-- `WL_HudWeaponWidth(640,480)==256`, `WL_HudWeaponWidth(1280,720)==384`, and `WL_HudWeaponWidth(1920,1080)==576`; the centre is `196.8` in the 640×480 scene.
+- HUD cells lie inside the panel and the design canvas; each of the final eight cells is checked for label/value separation and artwork containment.
+- Canvas alpha is zero immediately outside the panel content and opaque inside it; changing HUD snapshot fields changes the composed layer.
+- Missing or invalid snapshots are rejected without drawing; all weapons, face frames and numeric maxima are exercised.
+- Weapon width/centre follow every tested viewport and aspect (`WL_HudWeaponWidth()`/`WL_HudWeaponCenterY()`), are clamped to the view width and finish at the viewport bottom.
 - Enhanced rendering omits the Classic HUD band while the simulation state and immutable snapshot remain unchanged; HUD-only snapshot changes do not alter the world render target.
 - Enhanced gameplay enables and uploads the canvas; Classic high-resolution and Classic original gameplay enable neither.
 - Logical presentation remains 640×480/320×240-corrected as appropriate after returning from gameplay.
@@ -88,9 +94,17 @@ Programmatic BMP checks of the two high-resolution images:
 
 These are structural and capture-state checks, not visual approval. The earlier identical BMPs (`d262315d7f0756cb1e64e3f4c200ecff662eed6ff67484acf97076c0c288960c`) were produced by the invalid preload capture path and are superseded.
 
+The corrective V5 matrix supersedes these three frames for the current Enhanced
+geometry: 23 post-preload captures cover Classic/Enhanced menus, all four
+weapons, 4:3/16:9 HUD, Workshop hotbar/picker and the Android overlay, with
+SHA-256 hashes and previews under ignored
+`build/validation/native-presentation/e2e4-visual/`. See
+[E2E4_VISUAL_REDESIGN.md](E2E4_VISUAL_REDESIGN.md) and the evidence summary in
+`build/validation/e4-visual-correction/`.
+
 ## Open gates
 
-- Owner visual review of HUD legibility, spacing, weapon framing and Classic preservation: `NOT RUN`.
+- Original owner visual review of HUD legibility, spacing and weapon framing: `FAIL`. Classic preservation remains structurally verified; the corrective result is tracked in `E2E4_VISUAL_REDESIGN.md`.
 - Physical Android touch and controller review: `NOT RUN`.
 - Full regression, sanitizer, performance and memory evidence: deferred to E6.
 

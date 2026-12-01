@@ -1,17 +1,19 @@
 # E2 — Native Enhanced main menu
 
-Status: **implementation and automated checks PASS; visual approval remains owner review**.
+Status: **automated structural checks PASS; original visual result REJECTED by owner; corrective geometry in [E2E4_VISUAL_REDESIGN.md](E2E4_VISUAL_REDESIGN.md)**.
 
 Base: `88cef6a` (E1). Branch `feature/android-port`. No merge, push or remote mutation.
+
+> **Corrective supersession.** The original header/menu/footer geometry below
+> was rejected by the owner. Final values are in
+> [E2E4_VISUAL_REDESIGN.md](E2E4_VISUAL_REDESIGN.md): OPTIONSPIC `{168,24,304,96}`
+> at scale 2, panel `{233,132,174,236}`, text x `277`, cursor x `245`, first row
+> y `142`, pitch `18`, footer `{40,374,560,18}`.
 
 ## What changed
 
 - Added `src/engine/WL_UI_PRESENT.c/.h`: one native 640×400 composition module. The Enhanced canvas is now rebuilt from shared menu state rather than from a nearest-neighbour copy of the 320×200 framebuffer.
-- Main menu uses an independent design geometry:
-  - header `{x=40,y=24,w=560,h=106}`
-  - menu window `{x=180,y=151,w=280,h=222}`
-  - text x `220`, cursor x `196`, first row y `154`, row pitch `18`
-  - footer `{x=40,y=378,w=560,h=20}`
+- Main menu uses an independent design geometry. The final measured geometry is recorded in the corrective cross-reference above; the original E2 header/menu values are superseded.
 - Header, menu and footer are separated by explicit gaps. `WL_MainMenuDesignRowRect()`, `WL_MainMenuDesignHitTest()` and `WL_MenuSelectRowDesign()` consume the same geometry used for drawing, so native taps match native rows.
 - Enhanced text and picture drawing uses the E1 native design helpers (`VW_DrawDesignString`, `VWB_DrawDesignPic`) with explicit scale. Original WL6 chunks and fonts are reused; no new assets are added.
 - Legacy mirroring was removed from `ID_VH.c` primitives and full-screen art invalidation from `ID_CA.c`. The old doubling helpers remain only as named compatibility operations and are no longer part of Enhanced presentation.
@@ -54,7 +56,11 @@ Output tree: `build/validation/native-presentation/e2-menu-captures/` (ignored).
 
 Different hashes establish that the two modes are no longer the same 2× image. Pixel/geometry assertions establish the structural difference; these captures are evidence for, not a substitute for, human visual review of legibility and spacing.
 
+## Corrective verification
+
+The V1–V5 rerun used owned WL6 data: `test_ui_canvas` (3), `test_ui_composition` (1), `test_presentation` (3), `test_workshop` (1), `test_display` (6) and `test_android` (19) all PASS, including a `SANITIZE=1` rerun with no ASan/UBSan finding. The post-preload capture matrix includes `v1-classic-main-menu-4x3`, `v1-enhanced-main-menu-4x3` and `v1-enhanced-main-menu-16x9` under ignored `build/validation/native-presentation/e2e4-visual/`.
+
 ## Open gates
 
-- Owner visual review of actual rendered menu header/menu/footer separation: `NOT RUN`.
+- Owner visual review of the corrected main menu: `NOT RUN` (original geometry `FAIL`).
 - Physical Android touch review: `NOT RUN`.

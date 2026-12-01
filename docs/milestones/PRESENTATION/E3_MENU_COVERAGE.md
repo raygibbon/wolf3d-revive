@@ -1,15 +1,21 @@
 # E3 — Native menu coverage across all Enhanced pages
 
-Status: **implementation and automated checks PASS; visual approval remains owner review**.
+Status: **automated structural checks PASS; original visual result REJECTED by owner; corrective geometry in [E2E4_VISUAL_REDESIGN.md](E2E4_VISUAL_REDESIGN.md)**.
 
 Base: `4c0d7d1` (E2). Branch `feature/android-port`. No merge, push or remote mutation.
+
+> **Corrective supersession.** The original centred `{160,150,320,200}` panel is
+> superseded. Final non-main pages use a native frame `{148,132,344,224}` with
+> the original 320×200 action content at `{160,144,320,200}`; see
+> [E2E4_VISUAL_REDESIGN.md](E2E4_VISUAL_REDESIGN.md) for the measured
+> header/footer geometry.
 
 ## What changed
 
 - `WL_UI_PRESENT.c/.h` now expose one authoritative design-space content rect per UI state:
   - `UI_MENU` uses the native main-menu window.
-  - Every other non-gameplay page uses the centred `{160,150,320,200}` panel.
-  - `WL_MenuDesignToLegacy()` converts a design tap inside that panel back to the original 320×200 navigation bands without changing page actions.
+  - Every other non-gameplay page uses the native frame above around the legacy content rect.
+  - `WL_MenuDesignToLegacy()` converts a design tap inside that content rect back to the original 320×200 navigation bands without changing page actions.
 - The panel is separated from both the native header and footer; this is now asserted by the composition oracle.
 - `VirtualInput_DispatchTapDesign()` covers main-menu rows, confirmation left/right, other-page navigation/confirm bands, and ignores gameplay/tap misses. Design taps, keyboard, mouse, gamepad and Android virtual controls still emit the same original key stream.
 - `sdl_video.c` routes every Enhanced menu-like tap from physical → logical → native design coordinates before dispatch. Classic keeps its original logical→legacy path.
@@ -49,7 +55,9 @@ Output tree: `build/validation/native-presentation/e3-menu-captures/` (ignored).
 
 The E2 startup captures remain the structural main-menu comparison evidence. The E3 capture is the non-main-page composition sample; it is not human approval of spacing or legibility.
 
+The V4 corrective matrix supersedes this single sample with post-preload captures of the episode, difficulty, sound, high-scores, save, load, control, display and pause pages, plus Workshop hotbar and picker, under ignored `build/validation/native-presentation/e2e4-visual/`. The rerun of `test_ui_canvas` (3), `test_ui_composition` (1), `test_presentation` (3), `test_workshop` (1), `test_display` (6) and `test_android` (19) PASS, including a `SANITIZE=1` rerun with no ASan/UBSan finding.
+
 ## Open gates
 
-- Owner visual review of every Enhanced page: `NOT RUN`.
+- Owner visual review of every corrected Enhanced page: `NOT RUN` (original geometry `FAIL`).
 - Physical Android touch review on device: `NOT RUN`.

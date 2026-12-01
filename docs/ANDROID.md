@@ -130,6 +130,15 @@ the shared game/menu frame in full-output coordinates and is never scaled with
 the 2D canvas. Saved touch layouts, package identity, signing inputs, WL6
 import data, saves and display preferences were not changed by this revision.
 
+The corrective V1–V5 Enhanced presentation ([E2E4_VISUAL_REDESIGN.md](milestones/PRESENTATION/E2E4_VISUAL_REDESIGN.md))
+uses the same Android paths: native 640×400 main menu, compact blue HUD, viewport
+anchored weapon and native Workshop composition all render through the shared
+canvas and 4:3 fit. While Workshop is active, Android sets
+`TouchOverlay_SetTapPassthrough()` so taps outside the controls reach the design
+space hotbar/picker without switching into menu mode; gameplay controls remain
+available. The overlay itself is still drawn after the game frame in
+physical/safe-area coordinates.
+
 Evidence is in `build/validation/shared-presentation/` (ignored build
 artefacts). The final authorised-device smoke ran `adb install -r` without
 uninstall or data clear; all three app-private `config.toml` copies have SHA-256

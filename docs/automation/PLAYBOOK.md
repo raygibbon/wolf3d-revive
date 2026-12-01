@@ -559,6 +559,33 @@ and exits 0 only after all interface assertions pass. Hashes and region checks
 are structural evidence; owner visual review remains a separate gate. See
 [`docs/milestones/PRESENTATION/E4_GAMEPLAY_COMPOSITION.md`](../milestones/PRESENTATION/E4_GAMEPLAY_COMPOSITION.md).
 
+### Corrective V1–V5 visual matrix
+
+The corrective presentation evidence uses the same harness with the touch
+composition pass compiled in, so the Android overlay can be captured on the
+host, and the `visual` scenario instead of `interface`:
+
+```sh
+OUT=build/validation/native-presentation/e2e4-visual
+gcc -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -g \
+  -DWOLF3D_DISPLAY_TEST -DWOLF3D_TOUCH_COMPOSITION_TEST -Isrc -I"$SDL_SDK/include" \
+  tests/display_tests.c $SOURCES "$SDL_SDK/build/libSDL3.a" -pthread -lm \
+  -o "$OUT/display-tests-composed"
+mkdir -p "$OUT/slots" "$OUT/captures"
+WOLF3D_CAPTURE_DIR="$PWD/$OUT/captures" \
+  "$OUT/display-tests-composed" "$WOLF3D_DATA" "$PWD/$OUT/slots" visual
+```
+
+The `visual` scenario starts a real level, finishes preload, steps rendered
+frames and then captures 23 distinct BMPs: Classic and Enhanced main menus,
+4:3 and 16:9 Enhanced menus, all four Enhanced weapons, HUD, Workshop
+hotbar/picker and Android menu/gameplay overlay compositions. `VL_Capture()`
+disables SDL logical presentation only for full-output readback and restores it
+afterwards. Generate PNG previews and a hash manifest with Pillow (already used
+by the test tooling) rather than committing BMPs. Treat these as structural
+evidence; owner visual review is a separate gate. The report and fresh logs are
+under ignored `build/validation/e4-visual-correction/`.
+
 Android doctor, debug APK and bounded device smoke follow the existing commands
 in the "Verified Android procedures" section. Use `adb install -r` on an
 authorised device; never uninstall or clear data. Back up and compare
