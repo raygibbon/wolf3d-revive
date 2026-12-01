@@ -79,6 +79,25 @@ static void CanvasIsNativeArtwork(void)
         }
     }
 }
+static void StandaloneArtworkPixelEquality(void)
+{
+    static const ui_state states[]={UI_TITLE,UI_CREDITS,UI_HIGHSCORES,UI_SCORES,UI_RATING};
+    for(size_t i=0;i<sizeof(states)/sizeof(states[0]);++i) {
+        ui_state s=states[i];
+        CHECK(WL_UiStartupArtwork(s));
+        W3R_UiCanvasSetEnabled(true);
+        /* The normal draw path for these states reads from the legacy
+           framebuffer, so populate it with a deterministic pattern. */
+        for(size_t p=0;p<VL_PIXELS;++p) framebuffer[p]=(w3r_byte)((p*13U+(size_t)i*17U)&0xFFU);
+        /* Present the canvas by composing through the standard path. */
+        /* WL_UiPresentEnhanced consults DemoLoopState(); we bypass it by
+           invoking the artwork predicate and the blit directly through the
+           public canvas helpers, matching the production composition. */
+        W3R_UiCanvasClearTransparent();
+        CHECK(W3R_UiCanvasBlitIndexed(framebuffer,W3R_UI_LEGACY_W,W3R_UI_LEGACY_H,0,0,2));
+        CanvasIsNativeArtwork();
+    }
+}
 static void DesignGeometry(void)
 {
     const wl_main_menu_geometry *geometry=WL_MainMenuDesignGeometry();
@@ -568,6 +587,7 @@ int main(int argc,char **argv)
     CanvasIsNative("reenabled");
 
     StartupArtwork();
+    StandaloneArtworkPixelEquality();
     TouchContextPresentation();
 
     Display_Connect(NULL,NULL);

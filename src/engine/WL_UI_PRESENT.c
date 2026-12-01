@@ -202,7 +202,7 @@ static bool PresentMainMenu(void)
     BevelWindow(&g->window,BKGDCOLOR);
     fontnumber=1;
     for(int i=0;i<MENU_COUNT;++i) {
-        fontcolor=MainMenu[i].active?(i==MainItems.curpos?HIGHLIGHT:TEXTCOLOR):DEACTIVE;
+        fontcolor=MainMenu[i].active?(i==MainItems.curpos?HIGHLIGHT:TEXTCOLOR):(w3r_byte)UI_DESIGN_DISABLED;
         if(!VW_DrawDesignString(MainMenu[i].string,g->text_x,
                                  g->first_row_y+i*g->row_pitch,1,fontcolor)) return false;
     }

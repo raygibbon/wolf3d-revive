@@ -12,6 +12,9 @@
 #define STRIPE 0x2c
 #define TEXTCOLOR 0x17
 #define HIGHLIGHT 0x13
+/* Design-space disabled label: muted but readable on the menu background, and
+   clearly distinguishable from the enabled highlight/text colours. */
+#define UI_DESIGN_DISABLED 0x3d
 /* GOODTIMES layout selected by original VERSION.H: no Read This row. */
 enum { newgame, newlevel, loadlevel, savelevel, soundmenu, control, loadgame,
     savegame, changeview, viewscores, backtodemo, quit, MENU_COUNT };
