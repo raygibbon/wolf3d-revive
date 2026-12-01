@@ -251,8 +251,11 @@ bool WL_RenderSnapshot(wl_render_target *target,int32_t *depth,size_t columns,bo
     v.enhanced_hud=enhanced_hud;
     v.weapon_width=(double)v.h/1.2;v.weapon_center_y=(double)v.h/2;
     if(enhanced_hud) {
-        v.weapon_width=(double)WL_HudWeaponWidth(scene.width,scene.height);
-        v.weapon_center_y=WL_HudWeaponCenterY(scene.width,scene.height)-(double)(v.y-(int)scene.y);
+        /* Independent of HUD scaling and Change View: derive scale from the
+           real viewport and anchor the sprite box to its bottom edge. */
+        unsigned width=WL_HudWeaponWidth((unsigned)v.w,(unsigned)v.h);
+        v.weapon_width=(double)width;
+        v.weapon_center_y=WL_HudWeaponCenterY((unsigned)v.h,width);
     }
     /* Fixed vertical framing: horizontal visibility grows with aspect. */
     v.focal=(double)scene.height*4/3*(double)VIEWWIDTH/320/2*(FOCALLENGTH+MINDIST)/32768;
@@ -279,7 +282,11 @@ bool WL_RenderSnapshot(wl_render_target *target,int32_t *depth,size_t columns,bo
     uint32_t cursor=0;unsigned phase=GameDeathPresentation(&cursor);
     if(snapshot) { phase=snapshot->death_phase;cursor=snapshot->death_cursor; }
     if(phase!=3 && !Scene(&v)) return false;
-    DeathFizzle(&v,phase,cursor);WL_WorkshopDrawTargetOverlay(target,v.x,v.y,v.w,v.h);return true;
+    DeathFizzle(&v,phase,cursor);
+    /* Enhanced draws native Workshop panels on the transparent UI canvas; the
+       scaled Classic panel would duplicate them and cover editing space. */
+    if(!enhanced_hud) WL_WorkshopDrawTargetOverlay(target,v.x,v.y,v.w,v.h);
+    return true;
 }
 
 bool WL_RenderFrameAspect(wl_render_target *target,int32_t *depth,size_t columns,bool world,unsigned aw,unsigned ah,void (*service)(void))

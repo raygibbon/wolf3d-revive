@@ -27,6 +27,10 @@ uint64_t VL_TestUICanvasUploads(void);
    Android finger path and this hook call the same conversion function. */
 void VL_TestMenuTap(float normalized_x, float normalized_y);
 #endif
+#if defined(WOLF3D_DISPLAY_TEST) && defined(WOLF3D_TOUCH_COMPOSITION_TEST)
+/* Capture the game frame with the independent touch overlay pass applied. */
+bool VL_TestCaptureComposed(const char *path);
+#endif
 uint64_t VL_GetTicks70(void);
 /* Android lifecycle: true between background and foreground events. */
 bool VL_IsSuspended(void);

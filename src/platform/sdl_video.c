@@ -17,6 +17,7 @@
 #include "engine/WL_PROFILE.h"
 #include "engine/WL_UI_CANVAS.h"
 #include "engine/WL_UI_PRESENT.h"
+#include "engine/WL_WORKSHOP.h"
 #include "engine/game_identity.h"
 #include "engine/game_context.h"
 #include <stdlib.h>
@@ -172,7 +173,7 @@ static void DispatchMenuTap(float nx,float ny)
     int lw=applied_w,lh=applied_h;
     SDL_RendererLogicalPresentation mode=applied_mode;
     if(lw<1 || lh<1 || !SDL_GetRenderLogicalPresentation(renderer,&lw,&lh,&mode)) return;
-    if(enhanced_ui && MenuLikeState()) {
+    if(enhanced_ui && (MenuLikeState() || WL_WorkshopEnabled())) {
         int design_x=0,design_y=0;
         if(!W3R_UiLogicalToDesign((int)x,(int)y,lw,lh,&design_x,&design_y)) return;
         VirtualInput_HandleDesignTap(design_x,design_y);return;
@@ -560,8 +561,13 @@ static bool VL_DrawScreen(void)
     bool sampled=interpolate && WL_PresentSample(SDL_GetTicksNS(),&presentation);
     if(ui_canvas) {
         if(world) {
-            const wl_present_snapshot *hud=sampled?&presentation:WL_PresentCurrent();
-            if(!WL_UiPresentGameplay(hud)) return SDL_SetError("Enhanced HUD composition failed");
+            if(WL_WorkshopEnabled()) {
+                if(!WL_UiPresentWorkshop(high_scene.width,high_scene.height))
+                    return SDL_SetError("Enhanced Workshop composition failed");
+            } else {
+                const wl_present_snapshot *hud=sampled?&presentation:WL_PresentCurrent();
+                if(!WL_UiPresentGameplay(hud)) return SDL_SetError("Enhanced HUD composition failed");
+            }
         } else if(!WL_UiPresentEnhanced()) return false;
     }
     if(high_resolution && world && (!high_uploaded || changed || world!=high_world || sampled || sampled!=high_smooth || dying!=high_dying || (dying && (death_phase!=high_death_phase || death_cursor!=high_death_cursor)) || (world && (high_time!=gamestate.TimeCount || high_serial!=WL_RenderSerial())))) {
@@ -678,14 +684,40 @@ bool VW_UpdateScreen(void)
 bool VL_Capture(const char *path)
 {
     SDL_Surface *surface;
-    bool ok;
     if (!path || !VL_DrawScreen()) return false;
+    /* Logical presentation can make readback report a stale letterboxed
+       surface after a drawable resize. Disable it only for full-output
+       readback and restore the game presentation state afterwards. */
+    SDL_RendererLogicalPresentation saved_mode;
+    int logical_w=0,logical_h=0;
+    bool have_presentation=SDL_GetRenderLogicalPresentation(renderer,&logical_w,&logical_h,&saved_mode);
+    if(have_presentation &&
+       !SDL_SetRenderLogicalPresentation(renderer,0,0,SDL_LOGICAL_PRESENTATION_DISABLED)) return false;
     surface = SDL_RenderReadPixels(renderer, NULL);
+    if(have_presentation) (void)SDL_SetRenderLogicalPresentation(renderer,logical_w,logical_h,saved_mode);
     if (!surface) return false;
-    ok = SDL_SaveBMP(surface, path);
+    bool ok = SDL_SaveBMP(surface, path);
     SDL_DestroySurface(surface);
     return ok;
 }
+#if defined(WOLF3D_DISPLAY_TEST) && defined(WOLF3D_TOUCH_COMPOSITION_TEST)
+bool VL_TestCaptureComposed(const char *path)
+{
+    if (!path || !renderer || !VL_DrawScreen()) return false;
+    DrawOverlayPass();
+    SDL_RendererLogicalPresentation saved_mode;
+    int logical_w=0,logical_h=0;
+    bool have_presentation=SDL_GetRenderLogicalPresentation(renderer,&logical_w,&logical_h,&saved_mode);
+    if(have_presentation &&
+       !SDL_SetRenderLogicalPresentation(renderer,0,0,SDL_LOGICAL_PRESENTATION_DISABLED)) return false;
+    SDL_Surface *surface = SDL_RenderReadPixels(renderer, NULL);
+    if(have_presentation) (void)SDL_SetRenderLogicalPresentation(renderer,logical_w,logical_h,saved_mode);
+    if (!surface) return false;
+    bool ok = SDL_SaveBMP(surface, path);
+    SDL_DestroySurface(surface);
+    return ok;
+}
+#endif
 
 static void ResetRenderTargets(void)
 {
@@ -710,6 +742,7 @@ bool VL_PollQuit(void)
     SyncCapture();
 #ifdef __ANDROID__
     TouchOverlay_SetMenuMode(MenuLikeState());
+    TouchOverlay_SetTapPassthrough(!MenuLikeState() && WL_WorkshopEnabled());
 #endif
     SDL_Event event;
     bool quit = false;

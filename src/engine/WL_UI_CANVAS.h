@@ -61,7 +61,12 @@ bool W3R_UiCanvasRectDesign(int x, int y, int width, int height,
 bool W3R_UiCanvasBlitIndexed(const w3r_byte *source, int source_width,
                              int source_height, int x, int y, int scale);
 bool W3R_UiCanvasBlitPlanarDesign(const w3r_byte *source, size_t length,
-                                  int width, int height, int x, int y, int scale);
+                                   int width, int height, int x, int y, int scale);
+/* Explicit per-asset transparency: only pixels equal to `transparent` are
+   skipped. Callers must know the asset format; no palette-wide rule is applied. */
+bool W3R_UiCanvasBlitPlanarDesignTransparent(const w3r_byte *source, size_t length,
+                                             int width, int height, int x, int y,
+                                             int scale, w3r_byte transparent);
 bool W3R_UiCanvasConvertRGBA(const w3r_byte palette[768], w3r_byte *dest, size_t length);
 
 /* Authoritative transforms between the coordinate spaces. Logical functions

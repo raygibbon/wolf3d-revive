@@ -24,6 +24,8 @@ void WL_WorkshopRequest(wl_workshop_request request);
 wl_edit_result WL_WorkshopCommit(void);
 void WL_WorkshopUpdateTarget(void);
 void WL_WorkshopTick(void);
+/* Classic status-bar hotbar/picker hit-testing in original 320x200 pixels. */
+bool WL_WorkshopLegacyTap(int x,int y);
 void WL_WorkshopClearOverlay(void);
 const wl_workshop_target *WL_WorkshopTarget(void);
 unsigned WL_WorkshopWall(void);

@@ -10,6 +10,7 @@
 #include "engine/WL_CONTROLS.h"
 #include "engine/WL_MENU.h"
 #include "engine/WL_UI_PRESENT.h"
+#include "engine/WL_WORKSHOP.h"
 #include <string.h>
 
 static void Pulse(unsigned scan)
@@ -87,7 +88,8 @@ void VirtualInput_DispatchTap(ui_state state,int x,int y)
        not fall through to the generic navigation bands: an outside tap would
        otherwise act on arbitrary menu content. */
     if(state==UI_MENU) { if(WL_MenuSelectRow(x,y)) Confirm(state);return; }
-    if(Gameplay(state) || state==UI_DONE) return;
+    if(Gameplay(state)) { (void)WL_WorkshopLegacyTap(x,y);return; }
+    if(state==UI_DONE) return;
     if(!WL_MenuContentContains((int)state,x,y)) return;
     if(x<48) Back(state);
     else if(y<40) Pulse(sc_UpArrow);
@@ -107,7 +109,8 @@ void VirtualInput_DispatchTapDesign(ui_state state,int x,int y)
         if(WL_MenuSelectRowDesign(x,y)) Confirm(state);
         return;
     }
-    if(Gameplay(state) || state==UI_DONE) return;
+    if(Gameplay(state)) { (void)WL_UiWorkshopTap(x,y);return; }
+    if(state==UI_DONE) return;
     int legacy_x=0,legacy_y=0;
     if(!WL_MenuDesignToLegacy((int)state,x,y,&legacy_x,&legacy_y)) return;
     /* The shared navigation bands operate in the panel's legacy coordinates. */

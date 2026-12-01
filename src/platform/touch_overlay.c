@@ -29,7 +29,7 @@ typedef struct { bool active;w3r_finger_id id;touch_role role;float last_x,last_
 static finger_slot fingers[MAX_FINGERS];
 static touch_config config;
 static unsigned controller_count;
-static bool menu_mode,last_visible;
+static bool menu_mode,tap_passthrough,last_visible;
 static unsigned last_style=TOUCH_STYLE_CLASSIC;
 static int win_w=960,win_h=720,safe_x,safe_y,safe_w=960,safe_h=720;
 static float move_x,move_y,turn_pixels;
@@ -80,6 +80,10 @@ void TouchOverlay_SetControllerCount(unsigned count)
 void TouchOverlay_SetMenuMode(bool menu)
 {
     if(menu_mode!=menu) { menu_mode=menu;TouchOverlay_ClearAll(); }
+}
+void TouchOverlay_SetTapPassthrough(bool enabled)
+{
+    if(tap_passthrough!=enabled) { tap_passthrough=enabled;TouchOverlay_ClearAll(); }
 }
 bool TouchOverlay_Visible(void)
 {
@@ -268,7 +272,7 @@ void TouchOverlay_FingerDown(w3r_finger_id finger,float nx,float ny)
     if(role==ROLE_NONE) {
         /* A tap outside a visible control reaches the original menu pixels;
            it never becomes an arbitrary hidden navigation region. */
-        if(menu_mode) { pending_tap=true;tap_x=nx;tap_y=ny; }
+        if(menu_mode || tap_passthrough) { pending_tap=true;tap_x=nx;tap_y=ny; }
         return;
     }
     for(unsigned i=0;i<MAX_FINGERS;++i) if(!fingers[i].active) {

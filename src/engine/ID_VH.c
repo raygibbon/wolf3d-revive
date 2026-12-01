@@ -94,6 +94,20 @@ bool VWB_DrawDesignPic(int x,int y,int chunk,int scale)
         return CA_Fail("Design picture drawing bounds");
     return true;
 }
+bool VWB_DrawDesignPicTransparent(int x,int y,int chunk,int scale,w3r_byte transparent)
+{
+    if(!ValidDesignScale(scale)) return CA_Fail("Invalid design picture scale");
+    if(chunk<STARTPICS || chunk>=STARTPICS+NUMPICS) return CA_Fail("Invalid picture index");
+    if(!CA_CacheGrChunk(chunk)) return false;
+    pictabletype pic=pictable[chunk-STARTPICS];
+    if(pic.width<=0 || pic.height<=0 || pic.width%4 ||
+       grsizes[chunk]!=(size_t)pic.width*(size_t)pic.height)
+        return CA_Fail("Malformed picture dimensions/length");
+    if(!W3R_UiCanvasBlitPlanarDesignTransparent(grsegs[chunk],grsizes[chunk],
+                                                pic.width,pic.height,x,y,scale,transparent))
+        return CA_Fail("Design picture drawing bounds");
+    return true;
+}
 bool VW_MeasureDesignString(const char *text,int scale,int *width,int *height)
 {
     if(!text || !width || !height || !ValidDesignScale(scale) ||

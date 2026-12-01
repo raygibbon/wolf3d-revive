@@ -21,6 +21,9 @@ enum {
 void TouchOverlay_SetLayout(int window_w,int window_h,int safe_x,int safe_y,int safe_w,int safe_h);
 void TouchOverlay_SetControllerCount(unsigned count);
 void TouchOverlay_SetMenuMode(bool menu);
+/* Workshop keeps gameplay controls but also forwards taps outside them, so
+   hotbar/picker panels remain directly usable without entering menu mode. */
+void TouchOverlay_SetTapPassthrough(bool enabled);
 bool TouchOverlay_FingerHeld(w3r_finger_id finger);
 void TouchOverlay_FingerDown(w3r_finger_id finger,float nx,float ny);
 void TouchOverlay_FingerMove(w3r_finger_id finger,float nx,float ny);

@@ -169,6 +169,31 @@ bool W3R_UiCanvasBlitPlanarDesign(const w3r_byte *source,size_t length,
     }
     ++canvas_serial;return true;
 }
+bool W3R_UiCanvasBlitPlanarDesignTransparent(const w3r_byte *source, size_t length,
+                                             int width, int height, int x, int y,
+                                             int scale, w3r_byte transparent)
+{
+    size_t plane_size,row_size;
+    if(!source || width<=0 || height<=0 || width>W3R_UI_LEGACY_W ||
+       height>W3R_UI_LEGACY_H || width%4 || scale<1 || scale>8 ||
+       x<0 || y<0 || x>=W3R_UI_DESIGN_W || y>=W3R_UI_DESIGN_H) return false;
+    if((int64_t)width*scale>INT32_MAX || (int64_t)height*scale>INT32_MAX) return false;
+    if(length!=(size_t)width*(size_t)height) return false;
+    row_size=(size_t)width/4;
+    plane_size=row_size*(size_t)height;
+    for(size_t plane=0;plane<4;++plane) {
+        for(size_t row=0;row<(size_t)height;++row) {
+            for(size_t col=0;col<row_size;++col) {
+                w3r_byte value=source[plane*plane_size+row*row_size+col];
+                if(value==transparent) continue;
+                int px=x+((int)col*4+(int)plane)*scale,py=y+(int)row*scale;
+                if(px<0 || py<0 || px>=W3R_UI_DESIGN_W || py>=W3R_UI_DESIGN_H) continue;
+                FillRaw(px,py,scale,scale,value);
+            }
+        }
+    }
+    ++canvas_serial;return true;
+}
 bool W3R_UiCanvasConvertRGBA(const w3r_byte palette[768],w3r_byte *dest,size_t length)
 {
     if(!palette || !dest || length<(size_t)W3R_UI_CANVAS_PIXELS*4) return false;

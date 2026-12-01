@@ -16,6 +16,7 @@ bool WL_UiPresentEnhanced(void);
 const wl_main_menu_geometry *WL_MainMenuDesignGeometry(void);
 const wl_ui_rect *WL_UiMenuHeaderRect(void);
 const wl_ui_rect *WL_UiMenuFooterRect(void);
+bool WL_UiPageHeaderRect(ui_state state, wl_ui_rect *rect);
 bool WL_MainMenuDesignRowRect(int row, wl_ui_rect *rect);
 bool WL_MainMenuDesignHitTest(int x, int y, int *row);
 bool WL_MenuDesignContentRect(int state, wl_ui_rect *rect);
@@ -25,7 +26,9 @@ bool WL_MenuDesignToLegacy(int state, int design_x, int design_y,
 bool WL_MenuSelectRowDesign(int x, int y);
 
 /* Enhanced gameplay composes a transparent native HUD over the unchanged
-   world. Workshop native panels are added in E5. */
+   world. Workshop uses the same canvas with dedicated editing panels. */
 bool WL_UiPresentGameplay(const wl_present_snapshot *snapshot);
-bool WL_UiPresentWorkshop(void);
+bool WL_UiPresentWorkshop(unsigned scene_width,unsigned scene_height);
+/* Route a design-space tap to the Workshop hotbar/picker when active. */
+bool WL_UiWorkshopTap(int design_x,int design_y);
 #endif

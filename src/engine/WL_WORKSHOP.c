@@ -447,6 +447,20 @@ void WL_WorkshopPickerToggle(void)
     picker_open=true;
 }
 
+bool WL_WorkshopLegacyTap(int x,int y)
+{
+    /* Mirrors the nine 32x18 status-bar slots drawn at 7 + i*34,181. */
+    if(!enabled || y<181 || y>=199) return false;
+    for(unsigned i=0;i<WL_WORKSHOP_SLOTS;++i) {
+        int slot_x=7+(int)i*34;
+        if(x<slot_x || x>=slot_x+32) continue;
+        if(picker_open) (void)WL_WorkshopPickerAssign(i);
+        else (void)WL_WorkshopSelectSlot(i);
+        return true;
+    }
+    return false;
+}
+
 bool WL_WorkshopPickerAssign(unsigned page_index)
 {
     if(!picker_open || page_index>=9) return false;
