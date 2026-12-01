@@ -15,6 +15,7 @@
 #include "engine/WL_WORKSHOP_PRESENT.h"
 #include "engine/WL_WORKSHOP.h"
 #include "platform/sdl_video.h"
+#include "platform/touch_overlay.h"
 #include <SDL3/SDL.h>
 #include <math.h>
 #include <stdio.h>
@@ -61,6 +62,22 @@ static void CanvasIsNative(const char *stage)
     /* Top stripe and footer band are native, not a scaled Classic row. */
     CHECK(pixels[0]==0 && pixels[8*W3R_UI_DESIGN_W]==STRIPE);
     CHECK(pixels[372*W3R_UI_DESIGN_W]==STRIPE);
+}
+static void CanvasIsNativeArtwork(void)
+{
+    const w3r_byte *canvas=W3R_UiCanvasPixels();
+    CHECK(canvas);
+    /* Standalone original artwork is a direct nearest-neighbour doubling of the
+       cached 320x200 original into the full 640x400 design canvas. Any red frame,
+       heading or navigation band drawn over it would desynchronise the canvas
+       from the source artwork. */
+    for(int y=0;y<W3R_UI_DESIGN_H;++y) {
+        for(int x=0;x<W3R_UI_DESIGN_W;++x) {
+            size_t at=(size_t)y*W3R_UI_DESIGN_W+(size_t)x;
+            size_t legacy=(size_t)(y/2)*W3R_UI_LEGACY_W+(size_t)(x/2);
+            CHECK(canvas[at]==framebuffer[legacy]);
+        }
+    }
 }
 static void DesignGeometry(void)
 {
@@ -416,6 +433,50 @@ static void Geometry(void)
     fontnumber=saved_font;
 }
 
+static void StartupArtwork(void)
+{
+    CHECK(DemoLoopStartup(0,false));
+    CHECK(DemoLoopState()==UI_TITLE);
+    CHECK(WL_UiStartupArtwork(DemoLoopState()));
+    CHECK(VW_UpdateScreen());
+    CHECK(W3R_UiCanvasEnabled());
+    Logical(W3R_UI_PRESENT_4X3_W,W3R_UI_PRESENT_4X3_H);
+    CanvasIsNativeArtwork();
+    CHECK(WL_UiStartupArtwork(UI_RATING));
+    CHECK(WL_UiStartupArtwork(UI_SIGNON));
+    CHECK(WL_UiStartupArtwork(UI_CREDITS));
+    CHECK(WL_UiStartupArtwork(UI_HIGHSCORES));
+    CHECK(WL_UiStartupArtwork(UI_SCORES));
+    CHECK(!WL_UiStartupArtwork(UI_MENU));
+    CHECK(!WL_UiStartupArtwork(UI_GAME));
+    CHECK(!WL_UiStartupArtwork(UI_EPISODE));
+}
+static void TouchContextPresentation(void)
+{
+    CHECK(TouchOverlay_Context()==TOUCH_CONTEXT_MENU);
+    TouchOverlay_SetContext(TOUCH_CONTEXT_INFORMATIONAL);
+    CHECK(TouchOverlay_Context()==TOUCH_CONTEXT_INFORMATIONAL);
+    TouchOverlay_SetLayout(960,720,0,0,960,720);
+    TouchOverlay_SetMenuMode(true);TouchOverlay_ClearAll();
+    float mx,my,mr;CHECK(TouchOverlay_ControlBounds(W3R_TOUCH_MOVE,&mx,&my,&mr) && mr>0.0f);
+    TouchOverlay_FingerDown(501,mx/(float)960,my/(float)720);
+    TouchOverlay_Pump();
+    unsigned ui=TouchOverlay_ConsumeUI(NULL);
+    CHECK((ui&W3R_UI_UP)==0 && (ui&W3R_UI_DOWN)==0 &&
+          (ui&W3R_UI_LEFT)==0 && (ui&W3R_UI_RIGHT)==0);
+    CHECK(TouchOverlay_ConsumeTap(&mx,&my));
+    TouchOverlay_FingerUp(501,false);TouchOverlay_ClearAll();
+
+    TouchOverlay_SetContext(TOUCH_CONTEXT_GAMEPLAY);
+    CHECK(TouchOverlay_Context()==TOUCH_CONTEXT_GAMEPLAY);
+    TouchOverlay_FingerDown(502,0.5f,0.5f);
+    TouchOverlay_Pump();
+    CHECK((TouchOverlay_ConsumeUI(NULL))==(unsigned)0);
+    TouchOverlay_FingerUp(502,false);TouchOverlay_ClearAll();
+
+    TouchOverlay_SetContext(TOUCH_CONTEXT_MENU);
+    CHECK(TouchOverlay_Context()==TOUCH_CONTEXT_MENU);
+}
 int main(int argc,char **argv)
 {
     CHECK(argc==3);
@@ -442,7 +503,16 @@ int main(int argc,char **argv)
     CHECK(W3R_UiCanvasEnabled());
     CHECK(VL_TestUICanvasUploads()>before);
     Logical(W3R_UI_PRESENT_4X3_W,W3R_UI_PRESENT_4X3_H);
-    CanvasIsNative("title");
+
+    /* Standalone original artwork is presented from the shared design canvas:
+       full corrected canvas, original aspect ratio, no frame or heading. */
+    CHECK(DemoLoopStartup(0,false));
+    CHECK(DemoLoopState()==UI_TITLE);
+    CHECK(WL_UiStartupArtwork(DemoLoopState()));
+    CHECK(VW_UpdateScreen());
+    CHECK(W3R_UiCanvasEnabled());
+    Logical(W3R_UI_PRESENT_4X3_W,W3R_UI_PRESENT_4X3_H);
+    CanvasIsNativeArtwork();
 
     /* Startup validation and the control panel use the same canvas/geometry. */
     CHECK(DemoLoopStartup(0,true));
@@ -473,11 +543,14 @@ int main(int argc,char **argv)
     Logical(W3R_UI_PRESENT_4X3_W,W3R_UI_PRESENT_4X3_H);
     CanvasIsNative("reenabled");
 
+    StartupArtwork();
+    TouchContextPresentation();
+
     Display_Connect(NULL,NULL);
     VL_Shutdown();
     CA_Shutdown();
     MM_Shutdown();
     CHECK(!MM_TotalBytes());
-    puts("Enhanced startup/menu composition, geometry and Classic fallback passed.");
+    puts("Enhanced startup/menu composition, standalone artwork, geometry and Classic fallback passed.");
     return 0;
 }

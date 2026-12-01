@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* Native 640x400 interface composition. Classic drawing remains in the
-   original framebuffer; this module never reads it except for the explicitly
-   framed legacy panels used by non-main menu pages. */
+   original framebuffer; the shared canvas is populated from it only for the
+   explicitly framed legacy panels and standalone original artwork, never for
+   gameplay which composes the transparent native HUD over the world. */
 #include "WL_UI_PRESENT.h"
 #include "WL_HUD_PRESENT.h"
 #include "WL_WORKSHOP_PRESENT.h"
@@ -223,13 +224,40 @@ static bool LegacyPanelPage(ui_state state)
     return Footer();
 }
 
+static bool PresentStandaloneArtwork(void)
+{
+    /* Original fullscreen artwork: full corrected design canvas at the
+       original artwork's own aspect ratio, doubled to design resolution with
+       nearest-neighbour scaling. No red frame, heading, footer or navigation
+       hint is drawn; the cached artwork already contains the original content
+       (including the sign-on prompt where applicable). */
+    W3R_UiCanvasClearTransparent();
+    if(!W3R_UiCanvasBlitIndexed(framebuffer,W3R_UI_LEGACY_W,W3R_UI_LEGACY_H,0,0,2)) return false;
+    return true;
+}
+
+bool WL_UiStartupArtwork(ui_state state)
+{
+    switch(state) {
+    case UI_SIGNON: case UI_TITLE: case UI_CREDITS: case UI_HIGHSCORES:
+    case UI_SCORES: case UI_RATING:
+        /* Original fullscreen artwork and informational screens are presented
+           as standalone compositions, not framed menu pages. */
+        return true;
+    default: return false;
+    }
+}
+
 bool WL_UiPresentEnhanced(void)
 {
     if(!W3R_UiCanvasEnabled()) return false;
-    Backdrop();
     ui_state state=DemoLoopState();
-    if(state==UI_MENU) return PresentMainMenu();
+    if(state==UI_MENU) { Backdrop(); return PresentMainMenu(); }
     if(state==UI_DONE || state==UI_GAME) return Footer();
+    if(WL_UiStartupArtwork(state)) return PresentStandaloneArtwork();
+    /* Interactive menus, dialogs and transitional screens share the framed
+       native panel; drawing and hit-testing consume the same design geometry. */
+    Backdrop();
     return LegacyPanelPage(state);
 }
 

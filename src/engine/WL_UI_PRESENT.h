@@ -7,8 +7,17 @@
 #include "WL_PRESENT.h"
 
 /* Compose the current interface state into the native 640x400 canvas. The
-   caller enables the canvas first; Classic never enters this path. */
+   caller enables the canvas first; Classic never enters this path.
+
+   Presentation categories, in draw order:
+   1. Interactive main menu (native design geometry).
+   2. Gameplay world / HUD (delegated to the HUD composer).
+   3. Standalone original artwork (title, rating, sign-on, credits, high
+      scores): full design canvas, original aspect ratio, no frame or heading.
+   4. Dialogs, interactive submenus and transitional screens (framed native
+      panel with shared design hit-testing). */
 bool WL_UiPresentEnhanced(void);
+bool WL_UiStartupArtwork(ui_state state);
 
 /* Authoritative native geometry. Main-menu drawing and design-space hit-testing
    both consume these functions; other pages use one centred legacy-scale panel

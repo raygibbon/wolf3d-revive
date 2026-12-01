@@ -159,7 +159,24 @@ static bool SDLCALL LifecycleWatch(void *userdata, SDL_Event *event)
 static bool MenuLikeState(void)
 {
     ui_state state=DemoLoopState();
-    return state!=UI_GAME && state!=UI_DEMO && state!=UI_DONE;
+    if(state==UI_GAME || state==UI_DEMO || state==UI_DONE) return false;
+    if(WL_WorkshopEnabled()) return false;
+    return true;
+}
+/* True only while the original simulation owns the frame: intermission,
+   victory and loading presentations keep menu-like touch handling. */
+static bool GameplayPresentation(void)
+{
+    ui_state state=DemoLoopState();
+    if(state!=UI_GAME) return false;
+    if(!GameRunning()) return false;
+    return true;
+}
+static int TouchContextFromState(ui_state state)
+{
+    if(GameplayPresentation()) return TOUCH_CONTEXT_GAMEPLAY;
+    if(WL_UiStartupArtwork(state)) return TOUCH_CONTEXT_INFORMATIONAL;
+    return TOUCH_CONTEXT_MENU;
 }
 #if defined(__ANDROID__) || defined(WOLF3D_DISPLAY_TEST)
 /* The physical window -> logical step belongs to SDL; the shared transform
@@ -740,7 +757,8 @@ static void ResetRenderTargets(void)
 bool VL_PollQuit(void)
 {
     SyncCapture();
-#ifdef __ANDROID__
+    TouchOverlay_SetContext(TouchContextFromState(DemoLoopState()));
+#if defined(__ANDROID__) || defined(WOLF3D_TOUCH_COMPOSITION_TEST)
     TouchOverlay_SetMenuMode(MenuLikeState());
     TouchOverlay_SetTapPassthrough(!MenuLikeState() && WL_WorkshopEnabled());
 #endif

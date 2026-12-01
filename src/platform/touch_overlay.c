@@ -30,6 +30,7 @@ static finger_slot fingers[MAX_FINGERS];
 static touch_config config;
 static unsigned controller_count;
 static bool menu_mode,tap_passthrough,last_visible;
+static int context=TOUCH_CONTEXT_MENU;
 static unsigned last_style=TOUCH_STYLE_CLASSIC;
 static int win_w=960,win_h=720,safe_x,safe_y,safe_w=960,safe_h=720;
 static float move_x,move_y,turn_pixels;
@@ -54,6 +55,7 @@ static float Clamp(float value,float low,float high)
 { return value<low?low:value>high?high:value; }
 static bool Visible(const touch_config *cfg)
 {
+    if(context==TOUCH_CONTEXT_INFORMATIONAL) return false;
     if(cfg->visibility==TOUCH_VISIBILITY_ALWAYS) return true;
     if(cfg->visibility==TOUCH_VISIBILITY_HIDDEN) return false;
     return controller_count==0;
@@ -81,6 +83,15 @@ void TouchOverlay_SetMenuMode(bool menu)
 {
     if(menu_mode!=menu) { menu_mode=menu;TouchOverlay_ClearAll(); }
 }
+void TouchOverlay_SetContext(int new_context)
+{
+    if(context!=new_context) { context=new_context;TouchOverlay_ClearAll(); }
+    /* Menus and information screens route taps/navigation; gameplay owns the
+       movement/action controls. */
+    TouchOverlay_SetMenuMode(new_context==TOUCH_CONTEXT_MENU ||
+                              new_context==TOUCH_CONTEXT_INFORMATIONAL);
+}
+int TouchOverlay_Context(void) { return context; }
 void TouchOverlay_SetTapPassthrough(bool enabled)
 {
     if(tap_passthrough!=enabled) { tap_passthrough=enabled;TouchOverlay_ClearAll(); }
@@ -382,6 +393,11 @@ void TouchOverlay_Pump(void)
     /* A style change is a controller replacement: abandon every held finger. */
     if(last_style!=config.style || last_visible!=Visible(&config)) TouchOverlay_ClearAll();
     if(editing) { CT_VirtualClear(0);return; }
+    if(context==TOUCH_CONTEXT_INFORMATIONAL) {
+        /* Startup artwork and other informational screens use plain tap or
+           keyboard input; no virtual movement/action may persist. */
+        CT_VirtualClear(0);return;
+    }
     if(menu_mode) {
         /* Menus use the joystick and visible buttons only. No touch source may
            leave movement, turning or firing behind for gameplay. */
