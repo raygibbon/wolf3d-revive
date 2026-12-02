@@ -152,7 +152,7 @@ selected:
 }
 
 void WL_WorkshopRequest(wl_workshop_request request)
-{ if(enabled && pending==WL_WORKSHOP_NONE && request!=WL_WORKSHOP_NONE) pending=request; }
+{ if(enabled && !picker_open && pending==WL_WORKSHOP_NONE && request!=WL_WORKSHOP_NONE) pending=request; }
 
 void WL_WorkshopUpdateTarget(void)
 {
@@ -440,6 +440,7 @@ unsigned WL_WorkshopPickerPageCount(void) { return (material_count+8U)/9; }
 
 void WL_WorkshopPickerToggle(void)
 {
+    pending=WL_WORKSHOP_NONE;
     if(picker_open) { picker_open=false;return; }
     unsigned wall=WL_WorkshopWall();
     material_page=0;

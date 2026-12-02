@@ -30,11 +30,16 @@ typedef enum { TOUCH_VISIBILITY_AUTOMATIC=0, TOUCH_VISIBILITY_ALWAYS=1, TOUCH_VI
 typedef enum { TOUCH_STYLE_CLASSIC=0, TOUCH_STYLE_MODERN=1 } touch_style;
 enum { TOUCH_LAYOUT_MOVE,TOUCH_LAYOUT_FIRE,TOUCH_LAYOUT_USE,
        TOUCH_LAYOUT_WEAPON,TOUCH_LAYOUT_MENU,TOUCH_LAYOUT_COUNT };
-typedef struct { unsigned x,y,scale; } touch_control_layout;
+typedef struct { unsigned x,y,scale,opacity; bool enabled; } touch_control_layout;
 typedef struct {
     unsigned visibility,style,opacity,size,deadzone,sensitivity;
     bool invert;
     unsigned scale; /* overall control scale, percent */
+    unsigned move_sensitivity,turn_sensitivity,aim_sensitivity;
+    unsigned aim_start; /* 0..100, percent from left; swipe aim region begins here */
+    unsigned aim_side;  /* 0 right, 1 left */
+    unsigned run_mode;  /* 0 auto, 1 always run, 2 always walk */
+    bool floating;
     touch_control_layout control[TOUCH_LAYOUT_COUNT];
 } touch_config;
 void TouchConfig_Defaults(touch_config *config);
@@ -63,6 +68,16 @@ typedef struct {
 } touch_editor_ops;
 void TouchEditor_Connect(const touch_editor_ops *ops);
 bool TouchEditor_Available(void);
+/* Native-resolution controller setup panel. The SDL presentation layer owns
+   the window-sized drawing and pointer input; the engine menu only opens it.
+   This keeps the classic 320x200/640x400 canvases untouched. */
+typedef struct {
+    bool (*available)(void);
+    void (*open)(void);
+} controller_setup_ops;
+void ControllerSetup_Connect(const controller_setup_ops *ops);
+bool ControllerSetup_Available(void);
+void ControllerSetup_Open(void);
 void TouchEditor_Enter(void);
 bool TouchEditor_Active(void);
 int TouchEditor_Selection(void);
@@ -106,6 +121,50 @@ typedef struct {
     bool mouse,invert;
     unsigned sensitivity;
 } ct_profile;
+/* Physical gamepad interpretation. Independent of the keyboard preset and of
+   the touchscreen style, so a controller can be tuned without changing the
+   desktop mouse/keyboard feel. */
+typedef struct {
+    unsigned deadzone;    /* percent, 0..85 */
+    unsigned sensitivity; /* percent, 25..300 */
+    bool invert;
+    bool auto_hide;       /* automatic mode hides touch controls when a pad is connected */
+    bool manual_override; /* keep the touch overlay even with a pad connected */
+} ct_gamepad_config;
+void CT_GamepadDefaults(ct_gamepad_config *config);
+void CT_GamepadGet(ct_gamepad_config *config);
+bool CT_GamepadSet(const ct_gamepad_config *config);
+/* Menu touch layouts are stored separately from gameplay layouts. */
+void TouchConfig_GetMenu(touch_config *config);
+bool TouchConfig_SetMenu(const touch_config *config);
+/* One named controller profile bundles the three independently tunable
+   surfaces. Profiles are versioned through the configuration schema and use
+   normalised safe-area coordinates, so they move between resolutions. */
+#define CT_CONTROLLER_PROFILES_MAX 8
+#define CT_CONTROLLER_PROFILE_NAME 24
+typedef struct {
+    char name[CT_CONTROLLER_PROFILE_NAME];
+    touch_config gameplay;
+    touch_config menu;
+    ct_gamepad_config gamepad;
+} ct_controller_profile;
+void CT_ControllerProfileDefaults(ct_controller_profile *profile,const char *name);
+unsigned CT_ControllerProfileCount(void);
+const ct_controller_profile *CT_ControllerProfileGet(unsigned index);
+int CT_ControllerProfileActive(void);
+/* Capture the live settings into the active profile, or load a profile into
+   the live settings. Applying clears transient input to prevent ghost actions. */
+void CT_ControllerProfileCapture(void);
+bool CT_ControllerProfileApply(unsigned index);
+bool CT_ControllerProfileAdd(const char *name);
+bool CT_ControllerProfileDuplicate(unsigned index);
+bool CT_ControllerProfileDelete(unsigned index);
+bool CT_ControllerProfileRename(unsigned index,const char *name);
+void CT_ControllerProfileReset(unsigned index);
+/* Replace the in-memory profile table during configuration loading. */
+void CT_ControllerProfileLoad(const ct_controller_profile *profiles,unsigned count,int active);
+/* Copy all profiles out for serialisation. Returns the number written. */
+unsigned CT_ControllerProfileExport(ct_controller_profile *profiles,unsigned capacity,int *active);
 void CT_DefaultProfile(ct_preset preset,ct_profile *profile);
 void CT_GetProfile(ct_preset preset,ct_profile *profile);
 bool CT_SetProfile(ct_preset preset,const ct_profile *profile);

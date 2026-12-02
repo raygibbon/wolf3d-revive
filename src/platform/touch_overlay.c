@@ -7,6 +7,18 @@
 #include <string.h>
 #if defined(__ANDROID__) || defined(WOLF3D_TOUCH_COMPOSITION_TEST)
 #include <SDL3/SDL.h>
+#include "tabler_icons.h"
+static SDL_Texture *icon_texture;
+#endif
+
+void TouchOverlay_ReleaseResources(void)
+{
+#if defined(__ANDROID__) || defined(WOLF3D_TOUCH_COMPOSITION_TEST)
+    SDL_DestroyTexture(icon_texture);icon_texture=NULL;
+#endif
+}
+#ifdef WOLF3D_TOUCH_COMPOSITION_TEST
+bool TouchOverlay_TestIconsReady(void) { return icon_texture!=NULL; }
 #endif
 
 typedef enum {
@@ -17,7 +29,8 @@ typedef enum {
     ROLE_WEAPON=W3R_TOUCH_WEAPON,
     ROLE_MENU=W3R_TOUCH_MENU,
     ROLE_SWIPE=100,
-    ROLE_RECOVERY=101
+    ROLE_RECOVERY=101,
+    ROLE_MENU_DPAD=102,ROLE_MENU_CONFIRM=103,ROLE_MENU_BACK=104
 } touch_role;
 enum { MAX_FINGERS=12 };
 #define NAV_DELAY_NS UINT64_C(350000000)
@@ -25,7 +38,7 @@ enum { MAX_FINGERS=12 };
 #define TOUCH_REFERENCE_WIDTH 960.0
 #define TOUCH_TURN_SEPARATION 0.5625f /* 75% of the summed radii */
 
-typedef struct { bool active;w3r_finger_id id;touch_role role;float last_x,last_y; } finger_slot;
+typedef struct { bool active;w3r_finger_id id;touch_role role;float last_x,last_y,origin_x,origin_y; } finger_slot;
 static finger_slot fingers[MAX_FINGERS];
 static touch_config config;
 static unsigned controller_count;
@@ -50,14 +63,26 @@ static touch_config edit_snapshot;
 static int draw_role;
 #endif
 
-static void LoadConfig(void) { TouchConfig_Get(&config); }
+static void LoadConfig(void)
+{
+    /* Gameplay and menu controls are independently customisable. The editor
+       always edits the gameplay surface, even when opened from the menu. The
+       context, not the generic menu-mapping flag, selects the menu layout so
+       headless callers that only toggle input mapping keep gameplay geometry. */
+    if(context==TOUCH_CONTEXT_MENU && menu_mode && !editing) TouchConfig_GetMenu(&config);
+    else TouchConfig_Get(&config);
+}
 static float Clamp(float value,float low,float high)
 { return value<low?low:value>high?high:value; }
 static bool Visible(const touch_config *cfg)
 {
     if(context==TOUCH_CONTEXT_INFORMATIONAL) return false;
+    ct_gamepad_config gamepad;
+    CT_GamepadGet(&gamepad);
     if(cfg->visibility==TOUCH_VISIBILITY_ALWAYS) return true;
     if(cfg->visibility==TOUCH_VISIBILITY_HIDDEN) return false;
+    if(gamepad.manual_override) return true;
+    if(!gamepad.auto_hide) return true;
     return controller_count==0;
 }
 void TouchOverlay_SetLayout(int w,int h,int sx,int sy,int sw,int sh)
@@ -67,7 +92,8 @@ void TouchOverlay_SetLayout(int w,int h,int sx,int sy,int sw,int sh)
     safe_x=sx;safe_y=sy;safe_w=sw;safe_h=sh;
     if(safe_w<=0 || safe_h<=0) { safe_x=0;safe_y=0;safe_w=win_w;safe_h=win_h; }
     LoadConfig();
-    if(!TouchOverlay_LayoutValid(&config)) {
+    if((context!=TOUCH_CONTEXT_MENU || !menu_mode || editing) &&
+       !TouchOverlay_LayoutValid(&config)) {
         TouchConfig_ResetLayout(&config);(void)TouchConfig_Set(&config);
     }
     TouchOverlay_ClearAll();
@@ -103,9 +129,9 @@ bool TouchOverlay_Visible(void)
 static int LayoutIndex(int role)
 {
     switch(role) {
-    case ROLE_MOVE:return TOUCH_LAYOUT_MOVE;
-    case ROLE_FIRE:return TOUCH_LAYOUT_FIRE;
-    case ROLE_USE:return TOUCH_LAYOUT_USE;
+    case ROLE_MOVE:case ROLE_MENU_DPAD:return TOUCH_LAYOUT_MOVE;
+    case ROLE_FIRE:case ROLE_MENU_CONFIRM:return TOUCH_LAYOUT_FIRE;
+    case ROLE_USE:case ROLE_MENU_BACK:return TOUCH_LAYOUT_USE;
     case ROLE_WEAPON:return TOUCH_LAYOUT_WEAPON;
     case ROLE_MENU:return TOUCH_LAYOUT_MENU;
     default:return -1;
@@ -149,9 +175,9 @@ static void Centre(int which,const touch_config *cfg,float *x,float *y,float *ra
 }
 bool TouchOverlay_ControlBounds(int role,float *x,float *y,float *radius)
 {
-    touch_config snapshot;TouchConfig_Get(&snapshot);
+    LoadConfig();
     if(LayoutIndex(role)<0) return false;
-    Centre(role,&snapshot,x,y,radius);
+    Centre(role,&config,x,y,radius);
     return true;
 }
 /* Validates every proposed control at once, including global or individual
@@ -185,21 +211,33 @@ static bool ControlAvailable(int role,const touch_config *cfg)
 {
     if(role==ROLE_RECOVERY)
         return !Visible(cfg) && cfg->visibility==TOUCH_VISIBILITY_HIDDEN;
-    if(LayoutIndex(role)<0 || !Visible(cfg)) return false;
+    int index=LayoutIndex(role);
+    if(index<0 || !Visible(cfg)) return false;
     if(editing) return true; /* all five controls stay usable while editing */
+    if(!cfg->control[index].enabled) return false;
     if(menu_mode && role==ROLE_WEAPON) return false;
     return true;
 }
 static touch_role Pick(float px,float py,const touch_config *cfg)
 {
     static const int buttons[]={ROLE_FIRE,ROLE_USE,ROLE_WEAPON,ROLE_MENU,ROLE_MOVE};
+    static const int menu_buttons[]={ROLE_MENU_CONFIRM,ROLE_MENU_BACK,ROLE_MENU_DPAD};
+    if(menu_mode && !editing) {
+        for(unsigned i=0;i<sizeof(menu_buttons)/sizeof(menu_buttons[0]);++i)
+            if(ControlAvailable(menu_buttons[i],cfg) && Inside(menu_buttons[i],px,py,cfg))
+                return (touch_role)menu_buttons[i];
+        return ROLE_NONE;
+    }
     for(unsigned i=0;i<sizeof(buttons)/sizeof(buttons[0]);++i)
         if(ControlAvailable(buttons[i],cfg) && Inside(buttons[i],px,py,cfg))
             return (touch_role)buttons[i];
     /* The only implicit surface is Modern swipe-to-turn. It is invisible, is
        disabled by menus/editing/Classic and starts anywhere unoccupied. */
+    float aim_fraction=(px-(float)safe_x)/(float)safe_w;
+    bool in_aim=cfg->aim_side ? aim_fraction<=1.0f-(float)cfg->aim_start/100.0f
+                              : aim_fraction>=(float)cfg->aim_start/100.0f;
     if(!menu_mode && !editing && cfg->style==TOUCH_STYLE_MODERN &&
-       Visible(cfg) && InSafe(px,py)) return ROLE_SWIPE;
+       Visible(cfg) && InSafe(px,py) && in_aim) return ROLE_SWIPE;
     return ROLE_NONE;
 }
 static finger_slot *Find(w3r_finger_id finger)
@@ -222,8 +260,10 @@ static void Recompute(void)
     finger_slot *move=NULL;float best= -1.0f;
     /* Several fingers may own the same analog control. Use the one with the
        largest displacement so lifting another finger cannot strand movement. */
-    for(unsigned i=0;i<MAX_FINGERS;++i) if(fingers[i].active && fingers[i].role==ROLE_MOVE) {
+    for(unsigned i=0;i<MAX_FINGERS;++i) if(fingers[i].active &&
+       fingers[i].role==(menu_mode?ROLE_MENU_DPAD:ROLE_MOVE)) {
         float x,y,r;Centre(ROLE_MOVE,&config,&x,&y,&r);
+        if(config.floating && !menu_mode) { x=fingers[i].origin_x;y=fingers[i].origin_y; }
         float dx=(fingers[i].last_x-x)/(r>1.0f?r:1.0f);
         float dy=(fingers[i].last_y-y)/(r>1.0f?r:1.0f);
         float length=sqrtf(dx*dx+dy*dy);
@@ -231,6 +271,7 @@ static void Recompute(void)
     }
     if(move) {
         float x,y,r;Centre(ROLE_MOVE,&config,&x,&y,&r);
+        if(config.floating && !menu_mode) { x=move->origin_x;y=move->origin_y; }
         float dx=(move->last_x-x)/(r>1.0f?r:1.0f);
         float dy=(move->last_y-y)/(r>1.0f?r:1.0f);
         float length=sqrtf(dx*dx+dy*dy);
@@ -243,9 +284,9 @@ static void Press(touch_role role)
     if(editing) return; /* editing never activates an underlying control */
     if(menu_mode) {
         switch(role) {
-        case ROLE_FIRE:pending_ui|=W3R_UI_CONFIRM;break;
-        case ROLE_USE:pending_ui|=W3R_UI_BACK;break;
-        case ROLE_MENU:case ROLE_RECOVERY:pending_ui|=W3R_UI_MENU;break;
+        case ROLE_MENU_CONFIRM:pending_ui|=W3R_UI_CONFIRM;break;
+        case ROLE_MENU_BACK:pending_ui|=W3R_UI_BACK;break;
+        case ROLE_RECOVERY:pending_ui|=W3R_UI_MENU;break;
         default:break;
         }
         return;
@@ -261,6 +302,13 @@ static bool ApplyCandidate(const touch_config *candidate)
     if(!TouchOverlay_LayoutValid(candidate)) return false;
     (void)TouchConfig_Set(candidate);return true;
 }
+static void EditorExitBounds(bool save,float *x,float *y,float *r)
+{
+    *x=(float)safe_x+(save?0.40f:0.60f)*(float)safe_w;
+    *y=(float)safe_y+0.09f*(float)safe_h;
+    *r=0.055f*(float)(safe_w<safe_h?safe_w:safe_h);
+}
+static void UpdateMenuNavigation(void);
 void TouchOverlay_FingerDown(w3r_finger_id finger,float nx,float ny)
 {
     if(!(nx>=0.0f && nx<=1.0f && ny>=0.0f && ny<=1.0f)) return;
@@ -269,6 +317,11 @@ void TouchOverlay_FingerDown(w3r_finger_id finger,float nx,float ny)
     LoadConfig();
     touch_role role=ROLE_NONE;
     if(editing) {
+        float bx,by,br;
+        EditorExitBounds(true,&bx,&by,&br);
+        if((px-bx)*(px-bx)+(py-by)*(py-by)<=br*br) { TouchOverlay_ApplyEdit();return; }
+        EditorExitBounds(false,&bx,&by,&br);
+        if((px-bx)*(px-bx)+(py-by)*(py-by)<=br*br) { TouchOverlay_CancelEdit();return; }
         role=Pick(px,py,&config);
         int index=LayoutIndex(role);
         if(index<0 || edit_finger_active) return;
@@ -287,10 +340,10 @@ void TouchOverlay_FingerDown(w3r_finger_id finger,float nx,float ny)
         return;
     }
     for(unsigned i=0;i<MAX_FINGERS;++i) if(!fingers[i].active) {
-        fingers[i]=(finger_slot){true,finger,role,px,py};
+        fingers[i]=(finger_slot){true,finger,role,px,py,px,py};
         if(role==ROLE_FIRE) pending_press|=CT_VFIRE;
         if(role==ROLE_USE) pending_press|=CT_VUSE;
-        Press(role);Recompute();return;
+        Press(role);Recompute();if(menu_mode) UpdateMenuNavigation();return;
     }
 }
 void TouchOverlay_FingerMove(w3r_finger_id finger,float nx,float ny)
@@ -319,7 +372,7 @@ void TouchOverlay_FingerMove(w3r_finger_id finger,float nx,float ny)
        cannot retarget this finger or activate a second control. */
     if(slot->role==ROLE_SWIPE) turn_pixels+=px-slot->last_x;
     slot->last_x=px;slot->last_y=py;
-    if(slot->role==ROLE_MOVE) Recompute();
+    if(slot->role==ROLE_MOVE || slot->role==ROLE_MENU_DPAD) { Recompute();if(menu_mode) UpdateMenuNavigation(); }
 }
 void TouchOverlay_FingerUp(w3r_finger_id finger,bool cancelled)
 {
@@ -337,6 +390,7 @@ void TouchOverlay_FingerUp(w3r_finger_id finger,bool cancelled)
         turn_pixels=0.0f;turn_remainder=0.0;
     }
     Recompute();
+    if(menu_mode) UpdateMenuNavigation();
 }
 void TouchOverlay_ClearAll(void)
 {
@@ -360,7 +414,8 @@ static void UpdateMenuNavigation(void)
 {
     int direction=0;
     float ax=fabsf(move_x),ay=fabsf(move_y);
-    if(ax>0.55f || ay>0.55f) {
+    /* Digital pad has a small neutral centre; direction uses the dominant axis. */
+    if(ax*ax+ay*ay>=0.04f) {
         if(ay>=ax) direction=move_y<0.0f?W3R_UI_UP:W3R_UI_DOWN;
         else direction=move_x<0.0f?W3R_UI_LEFT:W3R_UI_RIGHT;
     }
@@ -415,18 +470,21 @@ void TouchOverlay_Pump(void)
            its horizontal axis is a proportional turn rate. It never emits
            strafe or relative swipe counts. Held rate is converted once per
            GameStep, so presentation rate cannot multiply turn speed. */
-        state.move_y= -move_y; /* screen Y grows downward */
+        state.move_y=Clamp(-move_y*(float)config.move_sensitivity/100.0f,-1.0f,1.0f);
         /* Feed both axes so the dead zone is radial, not horizontal-only. */
         float rate=StickTurnRate(move_x,move_y,state.deadzone,config.invert);
-        state.turn_rate=Clamp(rate*(float)config.sensitivity/10.0f,-2.0f,2.0f);
+        state.turn_rate=Clamp(rate*(float)config.sensitivity/10.0f*
+                              (float)config.turn_sensitivity/100.0f,-2.0f,2.0f);
     } else {
         /* Modern keeps the stick's horizontal axis as strafe. Free-surface
            swipes are the only touch source of relative turns. */
-        state.move_x=move_x;state.move_y= -move_y;
+        state.move_x=Clamp(move_x*(float)config.move_sensitivity/100.0f,-1.0f,1.0f);
+        state.move_y=Clamp(-move_y*(float)config.move_sensitivity/100.0f,-1.0f,1.0f);
         /* Normalise to a 960px reference safe width so the same finger fraction
            produces the same turn at every resolution and aspect ratio. The
            fractional count is carried between pumps. */
-        double scale=(double)config.sensitivity*0.25*(TOUCH_REFERENCE_WIDTH/(double)safe_w);
+        double scale=(double)config.sensitivity*0.25*(TOUCH_REFERENCE_WIDTH/(double)safe_w)*
+                     (double)config.aim_sensitivity/100.0;
         if(config.invert) scale= -scale;
         double counts=(double)turn_pixels*scale+turn_remainder;
         turn_pixels=0.0f;
@@ -436,6 +494,8 @@ void TouchOverlay_Pump(void)
         turn_remainder=counts-(double)whole;
         state.turn=whole;
     }
+    if(config.run_mode==1 || (config.run_mode==0 &&
+       sqrtf(move_x*move_x+move_y*move_y)>=0.80f)) state.buttons|=CT_VRUN;
     CT_VirtualSet(0,&state);
 }
 unsigned TouchOverlay_ConsumeUI(unsigned *weapon)
@@ -458,7 +518,7 @@ void TouchOverlay_SetEditMode(bool enable)
 {
     if(enable==editing) return;
     if(enable) {
-        LoadConfig();edit_snapshot=config;edit_index=0;
+        TouchConfig_Get(&config);edit_snapshot=config;edit_index=0;
         edit_finger_active=false;editing=true;
     } else {
         editing=false;edit_finger_active=false;
@@ -533,7 +593,10 @@ static bool WindowPoint(SDL_Renderer *renderer,float x,float y,SDL_FPoint *out)
 { return SDL_RenderCoordinatesFromWindow(renderer,x,y,&out->x,&out->y); }
 static unsigned char Alpha(bool faint,bool fill,const touch_config *cfg)
 {
-    unsigned alpha=cfg->opacity*255u/100u;
+    unsigned per_control=100;
+    int index=LayoutIndex(draw_role);
+    if(index>=0 && cfg->control[index].opacity<100U) per_control=cfg->control[index].opacity;
+    unsigned alpha=cfg->opacity*per_control*255u/10000u;
     if(editing) alpha=alpha+(255u-alpha)*2u/3u;
     if(faint) alpha=alpha*3u/4u;
     if(fill) alpha/=6u;
@@ -595,22 +658,72 @@ static void StrokeChevron(SDL_Renderer *renderer,float cx,float cy,float r,
     StrokeLine(renderer,cx-dx,cy-0.30f*r,cx+dx,cy,active,false,cfg);
     StrokeLine(renderer,cx+dx,cy,cx-dx,cy+0.30f*r,active,false,cfg);
 }
+/* Raster masks are extracted from RiftDeck's MIT-licensed Tabler atlas. */
+static bool DrawTabler(SDL_Renderer *renderer,int icon,float cx,float cy,float radius,
+                       bool active,const touch_config *cfg)
+{
+    if(icon<0 || icon>=W3R_ICON_COUNT) return false;
+    if(!icon_texture) {
+        SDL_Surface *surface=SDL_CreateSurface(W3R_ICON_SIZE*W3R_ICON_COUNT,W3R_ICON_SIZE,SDL_PIXELFORMAT_RGBA32);
+        if(!surface) return false;
+        bool ok=true;
+        for(int n=0;n<W3R_ICON_COUNT && ok;++n)
+            for(int y=0;y<W3R_ICON_SIZE && ok;++y)
+                for(int x=0;x<W3R_ICON_SIZE;++x)
+                    if(!SDL_WriteSurfacePixel(surface,n*W3R_ICON_SIZE+x,y,255,255,255,
+                       w3r_icon_alpha[n][y*W3R_ICON_SIZE+x])) { ok=false;break; }
+        if(ok) icon_texture=SDL_CreateTextureFromSurface(renderer,surface);
+        SDL_DestroySurface(surface);
+        if(!icon_texture) return false;
+        (void)SDL_SetTextureBlendMode(icon_texture,SDL_BLENDMODE_BLEND);
+        (void)SDL_SetTextureScaleMode(icon_texture,SDL_SCALEMODE_LINEAR);
+    }
+    float half=radius*0.55f;
+    SDL_FPoint a,b;
+    if(!WindowPoint(renderer,cx-half,cy-half,&a) || !WindowPoint(renderer,cx+half,cy+half,&b)) return false;
+    SDL_FRect src={(float)(icon*W3R_ICON_SIZE),0,(float)W3R_ICON_SIZE,(float)W3R_ICON_SIZE};
+    SDL_FRect dst={a.x,a.y,b.x-a.x,b.y-a.y};
+    unsigned char alpha=Alpha(false,false,cfg);
+    if(active && alpha<255) alpha=(unsigned char)((unsigned)alpha+(255u-(unsigned)alpha)*2u/3u);
+    (void)SDL_SetTextureAlphaMod(icon_texture,alpha);
+    return SDL_RenderTexture(renderer,icon_texture,&src,&dst);
+}
 static void DrawControl(SDL_Renderer *renderer,int role,const touch_config *cfg)
 {
     draw_role=role;
     float cx,cy,rx;Centre(role,cfg,&cx,&cy,&rx);float ry=rx;
+    if(role==ROLE_MOVE && cfg->floating && !menu_mode && !editing)
+        for(unsigned i=0;i<MAX_FINGERS;++i) if(fingers[i].active && fingers[i].role==ROLE_MOVE) {
+            cx=fingers[i].origin_x;cy=fingers[i].origin_y;break;
+        }
     bool held_role=RoleHeld((touch_role)role);
-    bool move_live=role==ROLE_MOVE && (move_x!=0.0f || move_y!=0.0f);
+    bool move_live=(role==ROLE_MOVE || role==ROLE_MENU_DPAD) && (move_x!=0.0f || move_y!=0.0f);
     bool active=held_role||move_live;
     bool pressed_feedback=held_role && role!=ROLE_MOVE;
     if(editing && role==LayoutRole(edit_index))
         StrokeCircle(renderer,cx,cy,rx*1.18f,ry*1.18f,true,true,cfg);
     FillCircle(renderer,cx,cy,rx,false,cfg);
     StrokeCircle(renderer,cx,cy,rx,ry,active,false,cfg);
+    int icon=role==ROLE_MENU_CONFIRM?4:role==ROLE_MENU_BACK?5:role==ROLE_FIRE?0:role==ROLE_USE?1:
+             role==ROLE_WEAPON?2:role==ROLE_MENU?3:-1;
+    if(icon>=0 && DrawTabler(renderer,icon,cx,cy,rx,active,cfg)) return;
     switch(role) {
-    case ROLE_MOVE: {
-        /* One joystick graphic in every context. Its thumb follows the finger
-           in menus as well as gameplay and is not bright when neutral. */
+    case ROLE_MENU_DPAD:case ROLE_MOVE: {
+        if(role==ROLE_MENU_DPAD) {
+            /* Four digital direction targets share the pad's existing menu
+               position and ownership; no gameplay joystick is drawn here. */
+            const float a=0.21f*rx,b=0.48f*rx,c=0.72f*rx;
+            StrokeLine(renderer,cx-a,cy-b,cx,cy-c,active,false,cfg);
+            StrokeLine(renderer,cx,cy-c,cx+a,cy-b,active,false,cfg);
+            StrokeLine(renderer,cx-a,cy+b,cx,cy+c,active,false,cfg);
+            StrokeLine(renderer,cx,cy+c,cx+a,cy+b,active,false,cfg);
+            StrokeLine(renderer,cx-b,cy-a,cx-c,cy,active,false,cfg);
+            StrokeLine(renderer,cx-c,cy,cx-b,cy+a,active,false,cfg);
+            StrokeLine(renderer,cx+b,cy-a,cx+c,cy,active,false,cfg);
+            StrokeLine(renderer,cx+c,cy,cx+b,cy+a,active,false,cfg);
+            break;
+        }
+        /* The gameplay joystick thumb follows the finger. */
         float tx=cx+move_x*rx*0.55f,ty=cy+move_y*ry*0.55f;
         bool thumb=move_x!=0.0f || move_y!=0.0f;
         if(editing && held_role) thumb=true;
@@ -618,8 +731,8 @@ static void DrawControl(SDL_Renderer *renderer,int role,const touch_config *cfg)
         StrokeCircle(renderer,tx,ty,rx*0.24f,ry*0.24f,thumb,!thumb,cfg);
         break;
     }
-    case ROLE_FIRE:
-        if(menu_mode) { /* check mark = confirm */
+    case ROLE_MENU_CONFIRM:case ROLE_FIRE:
+        if(role==ROLE_MENU_CONFIRM) { /* check mark = confirm */
             StrokeLine(renderer,cx-0.38f*rx,cy,cx-0.08f*rx,cy+0.28f*ry,active,false,cfg);
             StrokeLine(renderer,cx-0.08f*rx,cy+0.28f*ry,cx+0.42f*rx,cy-0.34f*ry,active,false,cfg);
         } else { /* crosshair = fire */
@@ -630,8 +743,8 @@ static void DrawControl(SDL_Renderer *renderer,int role,const touch_config *cfg)
             StrokeCircle(renderer,cx,cy,rx*0.14f,ry*0.14f,active,false,cfg);
         }
         break;
-    case ROLE_USE:
-        if(menu_mode) StrokeChevron(renderer,cx,cy,rx,false,active,cfg);
+    case ROLE_MENU_BACK:case ROLE_USE:
+        if(role==ROLE_MENU_BACK) StrokeChevron(renderer,cx,cy,rx,false,active,cfg);
         else { /* door = interact */
             float w=0.42f*rx,h=0.52f*ry;
             StrokeLine(renderer,cx-w,cy-h,cx+w,cy-h,active,false,cfg);
@@ -681,8 +794,25 @@ void TouchOverlay_Draw(void *opaque)
         DrawControl(renderer,ROLE_RECOVERY,&config);
     } else {
         static const int roles[]={ROLE_MOVE,ROLE_FIRE,ROLE_USE,ROLE_WEAPON,ROLE_MENU};
-        for(unsigned i=0;i<sizeof(roles)/sizeof(roles[0]);++i)
-            if(ControlAvailable(roles[i],&config)) DrawControl(renderer,roles[i],&config);
+        static const int menu_roles[]={ROLE_MENU_DPAD,ROLE_MENU_CONFIRM,ROLE_MENU_BACK};
+        const int *draw_roles=menu_mode && !editing?menu_roles:roles;
+        unsigned role_count=menu_mode && !editing?3U:5U;
+        for(unsigned i=0;i<role_count;++i)
+            if(ControlAvailable(draw_roles[i],&config)) DrawControl(renderer,draw_roles[i],&config);
+        if(editing) {
+            float x,y,r;
+            draw_role=ROLE_NONE;
+            EditorExitBounds(true,&x,&y,&r);
+            FillCircle(renderer,x,y,r,false,&config);
+            StrokeCircle(renderer,x,y,r,r,true,false,&config);
+            StrokeLine(renderer,x-0.48f*r,y,x-0.12f*r,y+0.35f*r,true,false,&config);
+            StrokeLine(renderer,x-0.12f*r,y+0.35f*r,x+0.5f*r,y-0.38f*r,true,false,&config);
+            EditorExitBounds(false,&x,&y,&r);
+            FillCircle(renderer,x,y,r,false,&config);
+            StrokeCircle(renderer,x,y,r,r,true,false,&config);
+            StrokeLine(renderer,x-0.38f*r,y-0.38f*r,x+0.38f*r,y+0.38f*r,true,false,&config);
+            StrokeLine(renderer,x+0.38f*r,y-0.38f*r,x-0.38f*r,y+0.38f*r,true,false,&config);
+        }
     }
     (void)SDL_SetRenderDrawColor(renderer,colour.r,colour.g,colour.b,colour.a);
     (void)SDL_SetRenderDrawBlendMode(renderer,previous);

@@ -43,6 +43,10 @@ class AndroidTests(unittest.TestCase):
     def test_virtual_input_sources_and_edges(self):
         self.run_mode('virtual')
 
+    def test_controller_setup_profiles_and_native_geometry(self):
+        with tempfile.TemporaryDirectory(prefix='w3r-android-setup-') as directory:
+            self.run_mode('controller_setup', directory + os.sep)
+
     def test_touch_overlay_visibility_and_finger_ownership(self):
         self.run_mode('overlay')
 
@@ -89,6 +93,9 @@ class AndroidTests(unittest.TestCase):
 
     def test_contextual_menu_and_weapon_pulses(self):
         self.run_mode('ui_context')
+
+    def test_touch_tuning_and_aim_region(self):
+        self.run_mode('touch_tuning')
 
     def test_touch_overlay_setting_round_trip(self):
         with tempfile.TemporaryDirectory(prefix='w3r-android-config-') as directory:

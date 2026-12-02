@@ -1056,7 +1056,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Classic/Modern bindings and mouse settings
 - **Sound/music:** Menu effects; boss key mutes music.
 - **Input/state:** Fresh arrows/hotkeys/Enter/Space; Escape returns; clear pending gameplay input.
-- **Revive:** [BeginControlsMenu](../src/engine/WL_CONTROLS_MENU.c#L260)
+- **Revive:** [BeginControlsMenu](../src/engine/WL_CONTROLS_MENU.c#L272)
 - **Regression evidence:** [interface](#interface). Open findings: hardware.
 
 #### return-controls: controls → menu
@@ -1326,7 +1326,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Classic/Modern bindings and mouse settings
 - **Sound/music:** Menu effects; boss key mutes music.
 - **Input/state:** Fresh arrows/hotkeys/Enter/Space; Escape returns; clear pending gameplay input.
-- **Revive:** [BeginControlsMenu](../src/engine/WL_CONTROLS_MENU.c#L260)
+- **Revive:** [BeginControlsMenu](../src/engine/WL_CONTROLS_MENU.c#L272)
 - **Regression evidence:** [interface](#interface). Open findings: hardware.
 
 #### controls-game: controls → gameplay

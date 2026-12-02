@@ -23,6 +23,11 @@ enum {
 };
 
 void TouchOverlay_SetContext(int context);
+/* Release renderer-owned icon textures before renderer shutdown or reset. */
+void TouchOverlay_ReleaseResources(void);
+#ifdef WOLF3D_TOUCH_COMPOSITION_TEST
+bool TouchOverlay_TestIconsReady(void);
+#endif
 int TouchOverlay_Context(void);
 
 /* Stable control ids shared by drawing, hit-testing and geometry contracts.

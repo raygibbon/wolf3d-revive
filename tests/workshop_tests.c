@@ -130,6 +130,9 @@ static void TestPickerAssignment(void)
     CHECK(WL_WorkshopSetMaterials(ids,12));
     CHECK(WL_WorkshopSelectSlot(2));CHECK(WL_WorkshopSetSlotMaterial(2,12));
     WL_WorkshopPickerToggle();CHECK(WL_WorkshopPickerOpen() && WL_WorkshopPickerPage()==1);
+    w3r_byte before[64][64];memcpy(before,tilemap,sizeof(before));
+    WL_WorkshopRequest(WL_WORKSHOP_PLACE);WL_WorkshopRequest(WL_WORKSHOP_REMOVE);
+    CHECK(WL_WorkshopCommit()==WL_EDIT_OK && !memcmp(before,tilemap,sizeof(before)));
     IN_KeyEvent(0x02,true);IN_KeyEvent(0x02,false);WL_WorkshopTick();
     CHECK(!WL_WorkshopPickerOpen());CHECK(WL_WorkshopSelectedSlot()==2);
     CHECK(WL_WorkshopHotbarMaterial(2)==10);

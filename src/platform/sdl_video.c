@@ -6,6 +6,7 @@
 #include "touch_overlay.h"
 #include "touch_tracker.h"
 #include "controller_input.h"
+#include "controller_ui.h"
 #include "virtual_input.h"
 #include "engine/ID_TIME.h"
 #include "engine/WL_CONTROLS.h"
@@ -169,8 +170,9 @@ static bool GameplayPresentation(void)
 static int PresentationContext(void)
 {
     ui_state state=DemoLoopState();
-    if(WL_WorkshopEnabled()) return TOUCH_CONTEXT_WORKSHOP;
-    if(GameplayPresentation()) return TOUCH_CONTEXT_GAMEPLAY;
+    if(GameplayPresentation()) return WL_WorkshopEnabled()?TOUCH_CONTEXT_WORKSHOP:TOUCH_CONTEXT_GAMEPLAY;
+    /* Startup artwork still needs navigation for touch-only players. */
+    if(state==UI_RATING || state==UI_TITLE) return TOUCH_CONTEXT_MENU;
     if(WL_UiStartupArtwork(state)) return TOUCH_CONTEXT_INFORMATIONAL;
     if(state==UI_DEMO || state==UI_DONE) return TOUCH_CONTEXT_INFORMATIONAL;
     return TOUCH_CONTEXT_MENU;
@@ -179,7 +181,6 @@ static bool MenuLikeState(void)
 {
     ui_state state=DemoLoopState();
     if(GameplayPresentation()) return false;
-    if(WL_WorkshopEnabled()) return false;
     if(state==UI_DEMO || state==UI_DONE) return false;
     return true;
 }
@@ -421,11 +422,9 @@ const char *VL_Error(void) { return SDL_GetError(); }
 
 void VL_Shutdown(void)
 {
-#ifdef __ANDROID__
+    ControllerUI_Shutdown();
     VirtualInput_Shutdown();
-#else
     TouchTracker_Reset();
-#endif
     SDL_RemoveEventWatch(LifecycleWatch,NULL);
     IN_SDLFocusLost();
 #ifdef WOLF3D_DISPLAY_TEST
@@ -435,6 +434,7 @@ void VL_Shutdown(void)
     W3R_UiCanvasReset();
     SDL_DestroyTexture(ui_texture); ui_texture = NULL;
     SDL_DestroyTexture(texture); texture = NULL;
+    TouchOverlay_ReleaseResources();
     SDL_DestroyRenderer(renderer); renderer = NULL;
     SDL_DestroyWindow(window); window = NULL;
     SDL_Quit();
@@ -488,8 +488,9 @@ bool VL_StartupWithContext(const game_context_t *ctx)
     /* Editor bridge is inert on desktop because the extra menu rows are
        compiled out; registering it here keeps the engine SDL-independent. */
     TouchOverlay_ConnectEditor();
-#ifdef __ANDROID__
     Controller_Init();
+    ControllerUI_Init();
+#ifdef __ANDROID__
     TouchOverlay_ClearAll();
     UpdateTouchLayout();
 #endif
@@ -651,50 +652,63 @@ static bool VL_DrawScreen(void)
 }
 
 static void SyncCapture(void) { RefreshDisplay();IN_SDLCapture(window,CT_Gameplay() && !pending,!pending); }
-#if defined(__ANDROID__) || defined(WOLF3D_TOUCH_COMPOSITION_TEST)
-/* The overlay is an independent full-output composition pass.SDL logical
-   presentation belongs to the original game and can letterbox or crop; draw
-   the controller only after temporarily restoring full-output coordinates,
-   then put every renderer state field back so the presentation cache remains
-   authoritative for the next frame. */
+static bool WindowToOutput(float wx,float wy,float *ox,float *oy)
+{
+    int ww=0,wh=0,ow=0,oh=0;
+    if(!window || !renderer) return false;
+    if(!SDL_GetWindowSize(window,&ww,&wh) || ww<1 || wh<1) return false;
+    if(!SDL_GetRenderOutputSize(renderer,&ow,&oh) || ow<1 || oh<1) return false;
+    *ox=wx*(float)ow/(float)ww;*oy=wy*(float)oh/(float)wh;return true;
+}
+/* The overlay and the controller setup panel are independent full-output
+   composition passes. SDL logical presentation belongs to the original game
+   and can letterbox or crop; draw native-resolution controls only after
+   temporarily restoring full-output coordinates, then put every renderer
+   state field back so the presentation cache remains authoritative for the
+   next frame. Touch controls never render beneath the setup panel. */
 static void DrawOverlayPass(void)
 {
     if(!renderer) return;
     int output_w=0,output_h=0;
     if(!SDL_GetRenderOutputSize(renderer,&output_w,&output_h) || output_w<1 || output_h<1) return;
-    /* The game owns logical presentation; save only the drawing state the
-       overlay actually changes. Its viewport/scale/clip baseline is unset,
-       neutral and disabled respectively. */
+    bool panel=ControllerUI_Active();
+    /* Presentation is restored from the game cache after surface resets;
+       preserve the remaining drawing state across this independent pass. */
     SDL_BlendMode blend=SDL_BLENDMODE_NONE;
     SDL_Color colour={0,0,0,0};
+    SDL_Rect viewport,clip;
+    float scale_x=1.0f,scale_y=1.0f;
+    bool viewport_set=SDL_RenderViewportSet(renderer);
+    bool clip_set=SDL_RenderClipEnabled(renderer);
+    bool have_viewport=SDL_GetRenderViewport(renderer,&viewport);
+    bool have_clip=SDL_GetRenderClipRect(renderer,&clip);
+    bool have_scale=SDL_GetRenderScale(renderer,&scale_x,&scale_y);
     bool have_blend=SDL_GetRenderDrawBlendMode(renderer,&blend);
     bool have_colour=SDL_GetRenderDrawColor(renderer,&colour.r,&colour.g,&colour.b,&colour.a);
     if(!SDL_SetRenderLogicalPresentation(renderer,0,0,SDL_LOGICAL_PRESENTATION_DISABLED)) return;
     (void)SDL_SetRenderViewport(renderer,NULL);
     (void)SDL_SetRenderScale(renderer,1.0f,1.0f);
     (void)SDL_SetRenderClipRect(renderer,NULL);
-    TouchOverlay_Draw(renderer);
+    if(panel) (void)ControllerUI_Draw(renderer,output_w,output_h);
+    else TouchOverlay_Draw(renderer);
     /* Restore from the cache used to draw the game frame. SDL can reset the
        renderer view asynchronously (surface recreation on Android); copying
        that reset state here would leave every later frame unscaled. */
     (void)SDL_SetRenderLogicalPresentation(renderer,applied_w,applied_h,applied_mode);
-    (void)SDL_SetRenderViewport(renderer,NULL);
-    (void)SDL_SetRenderScale(renderer,1.0f,1.0f);
-    (void)SDL_SetRenderClipRect(renderer,NULL);
+    (void)SDL_SetRenderViewport(renderer,viewport_set && have_viewport?&viewport:NULL);
+    (void)SDL_SetRenderScale(renderer,have_scale?scale_x:1.0f,have_scale?scale_y:1.0f);
+    (void)SDL_SetRenderClipRect(renderer,clip_set && have_clip?&clip:NULL);
     if(have_colour) (void)SDL_SetRenderDrawColor(renderer,colour.r,colour.g,colour.b,colour.a);
     if(have_blend) (void)SDL_SetRenderDrawBlendMode(renderer,blend);
 }
-#endif
 bool VW_UpdateScreen(void)
 {
     SyncCapture();Audio_Pump();
     if(!VL_DrawScreen()) return false;
     Audio_Pump();
-#if defined(__ANDROID__) || defined(WOLF3D_TOUCH_COMPOSITION_TEST)
-    /* Composition boundary: overlay sits above the untouched game frame and
-       disappears completely before the final present when hidden. */
+    /* Composition boundary: native controls sit above the untouched game
+       frame and disappear completely before the final present when hidden. */
     DrawOverlayPass();
-#endif
     uint64_t start=SDL_GetTicksNS();bool ok=SDL_RenderPresent(renderer);
     present_ns=SDL_GetTicksNS()-start;
 #ifdef WOLF3D_BENCHMARK
@@ -743,6 +757,7 @@ bool VL_TestCaptureComposed(const char *path)
 
 static void ResetRenderTargets(void)
 {
+    TouchOverlay_ReleaseResources();
     if(texture) { SDL_DestroyTexture(texture);texture=NULL; }
     if(ui_texture) { SDL_DestroyTexture(ui_texture);ui_texture=NULL; }
     uploaded=false;ui_uploaded=false;
@@ -781,9 +796,7 @@ bool VL_PollQuit(void)
         }
         else if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
             memset(consumed,0,sizeof(consumed));IN_SDLFocusLost();
-#ifdef __ANDROID__
             VirtualInput_Clear();
-#endif
         }
         else if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) IN_SDLFocusGained();
         else if (event.type == SDL_EVENT_RENDER_TARGETS_RESET ||
@@ -793,9 +806,39 @@ bool VL_PollQuit(void)
         }
         /* Events queued around a lifecycle transition must not become resumed input. */
         else if (suspended) continue;
-#ifdef __ANDROID__
         else if (event.type == SDL_EVENT_GAMEPAD_ADDED || event.type == SDL_EVENT_GAMEPAD_REMOVED)
             Controller_HandleEvent(&event);
+        else if (ControllerUI_Active()) {
+            /* The native setup panel owns input while active. Convert window
+               coordinates to renderer output pixels; never route to gameplay. */
+            if(event.type==SDL_EVENT_KEY_DOWN || event.type==SDL_EVENT_KEY_UP) {
+                if(!ControllerUI_Key((int)event.key.key,event.type==SDL_EVENT_KEY_DOWN) &&
+                   event.type==SDL_EVENT_KEY_DOWN && !event.key.repeat &&
+                   event.key.key==SDLK_ESCAPE) ControllerUI_Close();
+            } else if(event.type==SDL_EVENT_TEXT_INPUT) {
+                ControllerUI_Text(event.text.text);
+            } else if(event.type==SDL_EVENT_MOUSE_MOTION) {
+                float ox,oy; if(WindowToOutput(event.motion.x,event.motion.y,&ox,&oy)) ControllerUI_PointerMove(ox,oy);
+            } else if(event.type==SDL_EVENT_MOUSE_BUTTON_DOWN || event.type==SDL_EVENT_MOUSE_BUTTON_UP) {
+                if(event.button.button==SDL_BUTTON_LEFT) {
+                    float ox,oy;
+                    if(WindowToOutput(event.button.x,event.button.y,&ox,&oy)) {
+                        if(event.type==SDL_EVENT_MOUSE_BUTTON_DOWN) ControllerUI_PointerDown(ox,oy);
+                        else ControllerUI_PointerUp(ox,oy);
+                    }
+                }
+            } else if(event.type==SDL_EVENT_FINGER_DOWN || event.type==SDL_EVENT_FINGER_MOTION ||
+                      event.type==SDL_EVENT_FINGER_UP || event.type==SDL_EVENT_FINGER_CANCELED) {
+                int ow=0,oh=0;
+                if(renderer && SDL_GetRenderOutputSize(renderer,&ow,&oh) && ow>0 && oh>0) {
+                    float ox=event.tfinger.x*(float)ow,oy=event.tfinger.y*(float)oh;
+                    if(event.type==SDL_EVENT_FINGER_DOWN) ControllerUI_PointerDown(ox,oy);
+                    else if(event.type==SDL_EVENT_FINGER_MOTION) ControllerUI_PointerMove(ox,oy);
+                    else ControllerUI_PointerUp(ox,oy);
+                }
+            }
+        }
+#ifdef __ANDROID__
         else if (event.type == SDL_EVENT_FINGER_DOWN || event.type == SDL_EVENT_FINGER_MOTION ||
                  event.type == SDL_EVENT_FINGER_UP || event.type == SDL_EVENT_FINGER_CANCELED)
             HandleFinger(&event);
@@ -823,7 +866,7 @@ bool VL_PollQuit(void)
 
     }
 #ifdef __ANDROID__
-    ConsumeMenuTap();
+    if(!ControllerUI_Active()) ConsumeMenuTap();
 #endif
     SyncCapture();return quit;
 }

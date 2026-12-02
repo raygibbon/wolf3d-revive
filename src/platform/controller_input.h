@@ -16,6 +16,8 @@ void Controller_Pump(void);
 unsigned Controller_Count(void);
 /* Clear pending edges and resync held-button history without emitting edges. */
 void Controller_ClearTransientState(void);
+/* Gameplay actions remain disarmed across context changes until controls are released. */
+void Controller_SetGameplay(bool enabled);
 /* Weapon index is returned separately: 0 means no direct weapon edge. */
 unsigned Controller_ConsumeUI(unsigned *weapon);
 #endif

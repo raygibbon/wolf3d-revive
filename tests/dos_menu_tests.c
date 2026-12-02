@@ -12,6 +12,8 @@
 #include "engine/ID_US_1.h"
 #include "platform/sdl_video.h"
 #include "platform/config_file.h"
+#include "platform/touch_overlay.h"
+#include "platform/virtual_input.h"
 #include <SDL3/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -180,8 +182,20 @@ static void Presentation(const char *directory)
         CHECK(!memcmp(expected,framebuffer,sizeof(expected)));Capture(directory,"pg13");Geometry(1920,1200);
         CHECK(DemoLoop(30) && DemoLoop(519));CHECK(DemoLoopState()==UI_RATING);
         CHECK(DemoLoop(520) && DemoLoop(550) && DemoLoopState()==UI_TITLE);
-        CHECK(DemoLoopStartup(0,false) && DemoLoopIntro(0) && DemoLoop(30));Key(sc_Space);
+        CHECK(DemoLoopStartup(0,false) && DemoLoopIntro(0) && DemoLoop(30));
+        CHECK(!VL_PollQuit() && TouchOverlay_Context()==TOUCH_CONTEXT_MENU);
+        TouchOverlay_SetControllerCount(0);CHECK(TouchOverlay_Visible());
+        float x,y,r;CHECK(TouchOverlay_ControlBounds(W3R_TOUCH_FIRE,&x,&y,&r));
+        TouchOverlay_FingerDown(123,x/960.0f,y/720.0f);
+        VirtualInput_Pump();TouchOverlay_FingerUp(123,false);
+        CHECK(!CT_Down(CT_FIRE));
         CHECK(DemoLoop(31) && DemoLoop(61) && DemoLoopState()==UI_TITLE);
+        CHECK(!VL_PollQuit() && TouchOverlay_Context()==TOUCH_CONTEXT_MENU && TouchOverlay_Visible());
+        CHECK(TouchOverlay_ControlBounds(W3R_TOUCH_FIRE,&x,&y,&r));
+        TouchOverlay_FingerDown(124,x/960.0f,y/720.0f);
+        VirtualInput_Pump();TouchOverlay_FingerUp(124,false);
+        CHECK(!CT_Down(CT_FIRE));
+        CHECK(DemoLoop(62) && DemoLoop(92) && DemoLoopState()==UI_MENU);
     } else CHECK(DemoLoopState()==UI_TITLE);
     CHECK(DemoLoopStartup(0,false));CHECK(CA_CacheScreen(TITLEPIC));Capture(directory,"title");Geometry(1920,1200);
     CHECK(CA_CacheScreen(CREDITSPIC));Capture(directory,"credits");Geometry(3440,1440);

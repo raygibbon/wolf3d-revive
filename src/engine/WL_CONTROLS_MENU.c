@@ -42,7 +42,19 @@ static const char *KeyName(unsigned key,char text[24])
     }
 }
 static bool Text(int x,int y,const char *text) { PrintX=x;PrintY=y;return US_Print(text); }
-static unsigned OptionRows(void) { return Display_Available()?8U:7U; }
+static unsigned DisplayRow(void) { return 7U; }
+static unsigned OptionRows(void)
+{
+    return Display_Available()?8U:7U;
+}
+static const char *OptionLabel(unsigned item)
+{
+    static const char *const base[]={"Preset","Mouse","Sensitivity","Invert mouse X",
+        "Reset defaults","Key bindings","Controller setup"};
+    if(item<7) return base[item];
+    if(Display_Available() && item==DisplayRow()) return "Display settings";
+    return "";
+}
 static void CycleTouchVisibility(int direction)
 {
     touch_config touch;TouchConfig_Get(&touch);
@@ -204,10 +216,10 @@ static bool DrawOptions(void)
         if(!Text(30,153,waiting?(conflict?"Key reserved or in use.":"Press a key; Esc cancels."):"Enter binds; Delete clears.")) return false;
         fontcolor=TEXTCOLOR;return VWB_DrawPic(112,184,C_MOUSELBACKPIC);
     }
-    static const char *const labels[]={"Preset","Mouse","Sensitivity","Invert mouse X","Reset defaults","Key bindings","Touch overlay","Display settings"};
-    for(unsigned i=0;i<OptionRows();++i) {
-        fontcolor=i==row?HIGHLIGHT:TEXTCOLOR;int y=52+(int)i*16;char value[32];
-        if(!Text(56,y,labels[i])) return false;
+    unsigned rows=OptionRows();int pitch=rows>8U?14:16;
+    for(unsigned i=0;i<rows;++i) {
+        fontcolor=i==row?HIGHLIGHT:TEXTCOLOR;int y=52+(int)i*pitch;char value[32];
+        if(!Text(56,y,OptionLabel(i))) return false;
         if(i==0) (void)snprintf(value,sizeof(value),"%s",CT_Preset()==CT_CLASSIC?"Classic":"Modern");
         else if(i==1) (void)snprintf(value,sizeof(value),"%s",CT_MouseEnabled()?"On":"Off");
         else if(i==2) (void)snprintf(value,sizeof(value),"%u / 40",CT_Sensitivity());
@@ -219,7 +231,7 @@ static bool DrawOptions(void)
         else (void)snprintf(value,sizeof(value),"Enter");
         if(!Text(207,y,value)) return false;
     }
-    if(!VWB_DrawPic(24,50+(int)row*16,MenuCursorPicture())) return false;
+    if(!VWB_DrawPic(24,50+(int)row*pitch,MenuCursorPicture())) return false;
     fontcolor=TEXTCOLOR;return VWB_DrawPic(112,184,C_MOUSELBACKPIC);
 }
 static bool ControlActive(unsigned item)
@@ -305,14 +317,17 @@ static int HandleOptions(void)
         else if(row==4 && enter) CT_Reset(CT_Preset());
         else if(row==5 && enter) { bindings_page=true;binding=alternative=0; }
         else if(row==6) {
+            if(enter && ControllerSetup_Available()) ControllerSetup_Open();
+            else if(!ControllerSetup_Available()) {
 #if TOUCH_SETTINGS_PAGE
-            if(enter) { page=CONTROL_TOUCH;row=0; }
-            else CycleTouchVisibility(left?-1:1);
+                if(enter) { page=CONTROL_TOUCH;row=0; }
+                else CycleTouchVisibility(left?-1:1);
 #else
-            CycleTouchVisibility(left?-1:1);
+                CycleTouchVisibility(left?-1:1);
 #endif
+            }
         }
-        else if(row==7 && enter) return 2;
+        else if(Display_Available() && row==DisplayRow() && enter) return 2;
         if(enter) (void)SD_PlaySound(SHOOTSND,0,0);
         IN_ClearKeysDown();
     }

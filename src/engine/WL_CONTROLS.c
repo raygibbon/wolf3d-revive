@@ -2,6 +2,7 @@
 #include "WL_CONTROLS.h"
 #include <float.h>
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 static ct_preset preset;
 static ct_profile profiles[2];
@@ -24,12 +25,22 @@ static bool (*layout_validator)(const touch_config *);
 /* Safe-area thousandths: the same layout survived rotation, display modes and
    APK updates. A zero control scale is the legacy/default sentinel. */
 static const touch_control_layout default_layout[TOUCH_LAYOUT_COUNT]={
-    {150,640,100},{890,850,100},{680,880,100},{400,910,100},{940,80,100}
+    {150,640,100,100,true},{890,850,100,100,true},{680,880,100,100,true},
+    {400,910,100,100,true},{940,80,100,100,true}
 };
 static touch_config touch_settings={
     TOUCH_VISIBILITY_AUTOMATIC,TOUCH_STYLE_CLASSIC,25,100,15,10,false,100,
-    {{150,640,100},{890,850,100},{680,880,100},{400,910,100},{940,80,100}}
+    100,100,100,45,0,0,false,
+    {{150,640,100,100,true},{890,850,100,100,true},{680,880,100,100,true},
+     {400,910,100,100,true},{940,80,100,100,true}}
 };
+static touch_config menu_settings={
+    TOUCH_VISIBILITY_ALWAYS,TOUCH_STYLE_CLASSIC,35,100,15,10,false,100,
+    100,100,100,45,0,0,false,
+    {{120,500,100,100,true},{880,500,100,100,true},{500,880,100,100,true},
+     {120,880,100,100,true},{940,80,100,100,true}}
+};
+static ct_gamepad_config gamepad_settings={18,100,false,true,false};
 static const char *const visibility_names[]={"Automatic","Always visible","Always hidden"};
 static const char *const style_names[]={"Classic","Modern"};
 const char *TouchConfig_VisibilityName(unsigned visibility)
@@ -57,6 +68,8 @@ void TouchConfig_Defaults(touch_config *out)
     memset(out,0,sizeof(*out));
     out->visibility=TOUCH_VISIBILITY_AUTOMATIC;out->style=TOUCH_STYLE_CLASSIC;
     out->opacity=25;out->size=100;out->deadzone=15;out->sensitivity=10;out->scale=100;
+    out->move_sensitivity=100;out->turn_sensitivity=100;out->aim_sensitivity=100;
+    out->aim_start=45;out->aim_side=0;out->run_mode=0;out->floating=false;
     memcpy(out->control,default_layout,sizeof(default_layout));
 }
 void TouchConfig_Get(touch_config *out) { if(out) *out=touch_settings; }
@@ -73,10 +86,20 @@ bool TouchConfig_Set(const touch_config *in)
     if(touch_settings.sensitivity<1) touch_settings.sensitivity=1;
     if(touch_settings.sensitivity>40) touch_settings.sensitivity=40;
     if(touch_settings.scale<50 || touch_settings.scale>160) touch_settings.scale=100;
+    if(touch_settings.move_sensitivity<1) touch_settings.move_sensitivity=1;
+    if(touch_settings.move_sensitivity>300) touch_settings.move_sensitivity=300;
+    if(touch_settings.turn_sensitivity<1) touch_settings.turn_sensitivity=1;
+    if(touch_settings.turn_sensitivity>300) touch_settings.turn_sensitivity=300;
+    if(touch_settings.aim_sensitivity<1) touch_settings.aim_sensitivity=1;
+    if(touch_settings.aim_sensitivity>300) touch_settings.aim_sensitivity=300;
+    if(touch_settings.aim_start>90) touch_settings.aim_start=90;
+    if(touch_settings.aim_side>1) touch_settings.aim_side=0;
+    if(touch_settings.run_mode>2) touch_settings.run_mode=0;
     for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) {
         touch_control_layout *c=&touch_settings.control[i];
         if(!c->scale) { *c=default_layout[i];continue; }
         if(c->scale<50 || c->scale>160) c->scale=100;
+        if(c->opacity>100U) c->opacity=100U;
         if(c->x>1000U) c->x=1000U;
         if(c->y>1000U) c->y=1000U;
     }
@@ -95,6 +118,53 @@ void TouchConfig_ResetLayout(touch_config *config)
     if(!config) return;
     config->scale=100;
     memcpy(config->control,default_layout,sizeof(default_layout));
+}
+void TouchConfig_GetMenu(touch_config *out) { if(out) *out=menu_settings; }
+bool TouchConfig_SetMenu(const touch_config *in)
+{
+    if(!in || in->visibility>TOUCH_VISIBILITY_HIDDEN) return false;
+    menu_settings=*in;
+    if(menu_settings.style>TOUCH_STYLE_MODERN) menu_settings.style=TOUCH_STYLE_CLASSIC;
+    if(menu_settings.opacity<10) menu_settings.opacity=10;
+    if(menu_settings.opacity>100) menu_settings.opacity=100;
+    if(menu_settings.size<50) menu_settings.size=50;
+    if(menu_settings.size>160) menu_settings.size=160;
+    if(menu_settings.deadzone>85) menu_settings.deadzone=85;
+    if(menu_settings.scale<50 || menu_settings.scale>160) menu_settings.scale=100;
+    if(menu_settings.move_sensitivity<1) menu_settings.move_sensitivity=1;
+    if(menu_settings.move_sensitivity>300) menu_settings.move_sensitivity=300;
+    if(menu_settings.turn_sensitivity<1) menu_settings.turn_sensitivity=1;
+    if(menu_settings.turn_sensitivity>300) menu_settings.turn_sensitivity=300;
+    if(menu_settings.aim_sensitivity<1) menu_settings.aim_sensitivity=1;
+    if(menu_settings.aim_sensitivity>300) menu_settings.aim_sensitivity=300;
+    if(menu_settings.aim_start>90) menu_settings.aim_start=90;
+    if(menu_settings.aim_side>1) menu_settings.aim_side=0;
+    if(menu_settings.run_mode>2) menu_settings.run_mode=0;
+    for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) {
+        touch_control_layout *c=&menu_settings.control[i];
+        if(!c->scale) { *c=default_layout[i];continue; }
+        if(c->scale<50 || c->scale>160) c->scale=100;
+        if(c->opacity>100U) c->opacity=100U;
+        if(c->x>1000U) c->x=1000U;
+        if(c->y>1000U) c->y=1000U;
+    }
+    return true;
+}
+void CT_GamepadDefaults(ct_gamepad_config *out)
+{
+    if(!out) return;
+    out->deadzone=18;out->sensitivity=100;out->invert=false;
+    out->auto_hide=true;out->manual_override=false;
+}
+void CT_GamepadGet(ct_gamepad_config *out) { if(out) *out=gamepad_settings; }
+bool CT_GamepadSet(const ct_gamepad_config *in)
+{
+    if(!in) return false;
+    gamepad_settings=*in;
+    if(gamepad_settings.deadzone>85) gamepad_settings.deadzone=85;
+    if(gamepad_settings.sensitivity<25) gamepad_settings.sensitivity=25;
+    if(gamepad_settings.sensitivity>300) gamepad_settings.sensitivity=300;
+    return true;
 }
 static touch_editor_ops editor_ops;
 void TouchEditor_Connect(const touch_editor_ops *ops)
@@ -376,3 +446,176 @@ void CT_SetSensitivity(unsigned value) { if(value>=1 && value<=40) { sensitivity
 bool CT_Invert(void) { return invert; }
 void CT_SetInvert(bool value) { invert=value;motion=0; }
 unsigned CT_NextKey(void) { unsigned key=nextkey;nextkey=0;return key; }
+
+/* ---- Named controller profiles ------------------------------------------ */
+static ct_controller_profile controller_profiles[CT_CONTROLLER_PROFILES_MAX];
+static unsigned controller_profile_count;
+static int controller_profile_active;
+static bool controller_profiles_ready;
+
+static void MenuDefaults(touch_config *out)
+{
+    TouchConfig_Defaults(out);
+    out->visibility=TOUCH_VISIBILITY_ALWAYS;
+    out->opacity=35;
+    static const touch_control_layout menu_layout[TOUCH_LAYOUT_COUNT]={
+        {120,500,100,100,true},{880,500,100,100,true},{500,880,100,100,true},
+        {120,880,100,100,true},{940,80,100,100,true}
+    };
+    memcpy(out->control,menu_layout,sizeof(menu_layout));
+}
+void CT_ControllerProfileDefaults(ct_controller_profile *out,const char *name)
+{
+    if(!out) return;
+    memset(out,0,sizeof(*out));
+    if(name) { strncpy(out->name,name,sizeof(out->name)-1);out->name[sizeof(out->name)-1]=0; }
+    TouchConfig_Defaults(&out->gameplay);
+    MenuDefaults(&out->menu);
+    CT_GamepadDefaults(&out->gamepad);
+}
+static void EnsureProfiles(void)
+{
+    if(controller_profiles_ready) return;
+    controller_profiles_ready=true;controller_profile_count=1;controller_profile_active=0;
+    CT_ControllerProfileDefaults(&controller_profiles[0],"Default");
+    controller_profiles[0].gameplay=touch_settings;
+    controller_profiles[0].menu=menu_settings;
+    controller_profiles[0].gamepad=gamepad_settings;
+}
+unsigned CT_ControllerProfileCount(void) { EnsureProfiles();return controller_profile_count; }
+const ct_controller_profile *CT_ControllerProfileGet(unsigned index)
+{
+    EnsureProfiles();
+    return index<controller_profile_count?&controller_profiles[index]:NULL;
+}
+int CT_ControllerProfileActive(void) { EnsureProfiles();return controller_profile_active; }
+void CT_ControllerProfileCapture(void)
+{
+    EnsureProfiles();
+    if(controller_profile_active<0 || (unsigned)controller_profile_active>=controller_profile_count) return;
+    ct_controller_profile *p=&controller_profiles[controller_profile_active];
+    p->gameplay=touch_settings;p->menu=menu_settings;p->gamepad=gamepad_settings;
+}
+bool CT_ControllerProfileApply(unsigned index)
+{
+    EnsureProfiles();
+    if(index>=controller_profile_count) return false;
+    touch_settings=controller_profiles[index].gameplay;
+    menu_settings=controller_profiles[index].menu;
+    gamepad_settings=controller_profiles[index].gamepad;
+    (void)TouchConfig_Set(&touch_settings);
+    (void)TouchConfig_SetMenu(&menu_settings);
+    (void)CT_GamepadSet(&gamepad_settings);
+    controller_profile_active=(int)index;
+    CT_Clear();CT_VirtualClearEdges();
+    return true;
+}
+bool CT_ControllerProfileAdd(const char *name)
+{
+    EnsureProfiles();
+    if(controller_profile_count>=CT_CONTROLLER_PROFILES_MAX) return false;
+    char fallback[CT_CONTROLLER_PROFILE_NAME];
+    (void)snprintf(fallback,sizeof(fallback),"Profile %u",controller_profile_count+1U);
+    CT_ControllerProfileDefaults(&controller_profiles[controller_profile_count],name && *name?name:fallback);
+    ++controller_profile_count;
+    return true;
+}
+bool CT_ControllerProfileDuplicate(unsigned index)
+{
+    EnsureProfiles();
+    if(index>=controller_profile_count || controller_profile_count>=CT_CONTROLLER_PROFILES_MAX) return false;
+    ct_controller_profile *dst=&controller_profiles[controller_profile_count],*src=&controller_profiles[index];
+    *dst=*src;
+    char suffix[8]=" Copy";size_t length=strlen(dst->name),room=sizeof(dst->name)-1U;
+    if(length+strlen(suffix)>room) length=room-strlen(suffix);
+    dst->name[length]=0;strncat(dst->name,suffix,sizeof(dst->name)-strlen(dst->name)-1U);
+    ++controller_profile_count;
+    return true;
+}
+bool CT_ControllerProfileDelete(unsigned index)
+{
+    EnsureProfiles();
+    if(index>=controller_profile_count || controller_profile_count<=1) return false;
+    for(unsigned i=index+1;i<controller_profile_count;++i) controller_profiles[i-1]=controller_profiles[i];
+    --controller_profile_count;
+    if((unsigned)index<(unsigned)controller_profile_active) --controller_profile_active;
+    if((unsigned)controller_profile_active>=controller_profile_count)
+        controller_profile_active=(int)controller_profile_count-1;
+    if((int)index==controller_profile_active || (unsigned)index<(unsigned)controller_profile_active)
+        (void)CT_ControllerProfileApply((unsigned)controller_profile_active);
+    return true;
+}
+bool CT_ControllerProfileRename(unsigned index,const char *name)
+{
+    EnsureProfiles();
+    if(index>=controller_profile_count || !name) return false;
+    const char *start=name;while(*start==' ' || *start=='\t') ++start;
+    size_t length=strlen(start);while(length && (start[length-1]==' ' || start[length-1]=='\t')) --length;
+    if(!length) return false;
+    if(length>=sizeof(controller_profiles[index].name)) length=sizeof(controller_profiles[index].name)-1U;
+    memcpy(controller_profiles[index].name,start,length);
+    controller_profiles[index].name[length]=0;
+    return true;
+}
+void CT_ControllerProfileReset(unsigned index)
+{
+    EnsureProfiles();
+    if(index>=controller_profile_count) return;
+    char name[CT_CONTROLLER_PROFILE_NAME];
+    memcpy(name,controller_profiles[index].name,sizeof(name));
+    CT_ControllerProfileDefaults(&controller_profiles[index],name);
+    if((int)index==controller_profile_active) (void)CT_ControllerProfileApply(index);
+}
+void CT_ControllerProfileLoad(const ct_controller_profile *list,unsigned count,int active)
+{
+    EnsureProfiles();
+    if(!list || !count) return;
+    if(count>CT_CONTROLLER_PROFILES_MAX) count=CT_CONTROLLER_PROFILES_MAX;
+    memcpy(controller_profiles,list,count*sizeof(*list));
+    controller_profile_count=count;
+    for(unsigned i=0;i<count;++i) {
+        controller_profiles[i].name[sizeof(controller_profiles[i].name)-1]=0;
+        if(!controller_profiles[i].name[0]) (void)snprintf(controller_profiles[i].name,sizeof(controller_profiles[i].name),"Profile %u",i+1U);
+        /* Validate every profile on load and persist the sanitised values so
+           later apply/export never resurrects out-of-range fields. Visibility
+           is the one field the setters reject rather than clamp. */
+        if(controller_profiles[i].gameplay.visibility>TOUCH_VISIBILITY_HIDDEN)
+            controller_profiles[i].gameplay.visibility=TOUCH_VISIBILITY_AUTOMATIC;
+        if(controller_profiles[i].menu.visibility>TOUCH_VISIBILITY_HIDDEN)
+            controller_profiles[i].menu.visibility=TOUCH_VISIBILITY_AUTOMATIC;
+        (void)TouchConfig_Set(&controller_profiles[i].gameplay);
+        controller_profiles[i].gameplay=touch_settings;
+        (void)TouchConfig_SetMenu(&controller_profiles[i].menu);
+        controller_profiles[i].menu=menu_settings;
+        ct_gamepad_config g=controller_profiles[i].gamepad;
+        (void)CT_GamepadSet(&g);
+        controller_profiles[i].gamepad=gamepad_settings;
+    }
+    if(active<0 || (unsigned)active>=count) active=0;
+    controller_profile_active=active;
+    touch_settings=controller_profiles[active].gameplay;
+    menu_settings=controller_profiles[active].menu;
+    gamepad_settings=controller_profiles[active].gamepad;
+    (void)TouchConfig_Set(&touch_settings);
+    (void)TouchConfig_SetMenu(&menu_settings);
+    (void)CT_GamepadSet(&gamepad_settings);
+}
+unsigned CT_ControllerProfileExport(ct_controller_profile *list,unsigned capacity,int *active)
+{
+    EnsureProfiles();
+    if(active) *active=controller_profile_active;
+    if(!list || !capacity) return 0;
+    unsigned count=controller_profile_count<capacity?controller_profile_count:capacity;
+    for(unsigned i=0;i<count;++i) list[i]=controller_profiles[i];
+    return count;
+}
+
+/* ---- Native-resolution setup panel bridge ------------------------------- */
+static controller_setup_ops setup_ops;
+void ControllerSetup_Connect(const controller_setup_ops *ops)
+{
+    if(ops) setup_ops=*ops;
+    else memset(&setup_ops,0,sizeof(setup_ops));
+}
+bool ControllerSetup_Available(void) { return setup_ops.open!=NULL && (!setup_ops.available || setup_ops.available()); }
+void ControllerSetup_Open(void) { if(setup_ops.open) setup_ops.open(); }

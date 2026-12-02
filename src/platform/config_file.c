@@ -16,7 +16,7 @@
 #include <stdarg.h>
 #include <stdint.h>
 #define MAX_FILE 65536U
-#define MAX_RECORDS 256U
+#define MAX_RECORDS 1024U
 #define NAME_SIZE 64U
 static char error[256];
 const char *Config_Error(void) { return error; }
@@ -179,43 +179,84 @@ static void Profile(const record *records,unsigned count,const char *section,ct_
         p->binding[a][slot]=(unsigned)r->number;
     }
 }
-static void TouchLayout(const record *records,unsigned count,touch_config *touch)
+static void TouchLayout(const record *records,unsigned count,const char *section,touch_config *touch)
 {
     static const char *const names[]={"move","fire","use","weapon","menu"};
     char key[NAME_SIZE];
+    static const char *const modes[]={"automatic","always","hidden"};
+    const record *visibility=Find(records,count,section,"visibility");
+    if(visibility) {
+        bool found=false;
+        for(unsigned i=0;i<3;++i)
+            if(visibility->type==STRING && !strcmp(visibility->text,modes[i])) { touch->visibility=i;found=true; }
+        if(!found) Warn(section,"visibility");
+    }
+    static const char *const styles[]={"classic","modern"};
+    const record *style=Find(records,count,section,"style");
+    if(style) {
+        bool found=false;
+        for(unsigned i=0;i<2;++i)
+            if(style->type==STRING && !strcmp(style->text,styles[i])) { touch->style=i;found=true; }
+        if(!found) Warn(section,"style");
+    }
+    touch->opacity=Number(Find(records,count,section,"opacity"),touch->opacity,10,100);
+    touch->size=Number(Find(records,count,section,"size"),touch->size,50,160);
+    touch->deadzone=Number(Find(records,count,section,"deadzone"),touch->deadzone,0,85);
+    touch->sensitivity=Number(Find(records,count,section,"sensitivity"),touch->sensitivity,1,40);
+    touch->invert=Bool(Find(records,count,section,"invert_horizontal"),touch->invert);
+    touch->scale=Number(Find(records,count,section,"scale"),touch->scale,50,160);
+    touch->move_sensitivity=Number(Find(records,count,section,"move_sensitivity"),touch->move_sensitivity,1,300);
+    touch->turn_sensitivity=Number(Find(records,count,section,"turn_sensitivity"),touch->turn_sensitivity,1,300);
+    touch->aim_sensitivity=Number(Find(records,count,section,"aim_sensitivity"),touch->aim_sensitivity,1,300);
+    touch->aim_start=Number(Find(records,count,section,"aim_start"),touch->aim_start,0,90);
+    touch->aim_side=Number(Find(records,count,section,"aim_side"),touch->aim_side,0,1);
+    touch->run_mode=Number(Find(records,count,section,"run_mode"),touch->run_mode,0,2);
+    touch->floating=Bool(Find(records,count,section,"floating"),touch->floating);
     for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) {
         (void)snprintf(key,sizeof(key),"%s_x",names[i]);
-        touch->control[i].x=Number(Find(records,count,"touch",key),touch->control[i].x,0,1000);
+        touch->control[i].x=Number(Find(records,count,section,key),touch->control[i].x,0,1000);
         (void)snprintf(key,sizeof(key),"%s_y",names[i]);
-        touch->control[i].y=Number(Find(records,count,"touch",key),touch->control[i].y,0,1000);
+        touch->control[i].y=Number(Find(records,count,section,key),touch->control[i].y,0,1000);
         (void)snprintf(key,sizeof(key),"%s_scale",names[i]);
-        touch->control[i].scale=Number(Find(records,count,"touch",key),touch->control[i].scale,50,160);
+        touch->control[i].scale=Number(Find(records,count,section,key),touch->control[i].scale,50,160);
+        (void)snprintf(key,sizeof(key),"%s_opacity",names[i]);
+        touch->control[i].opacity=Number(Find(records,count,section,key),touch->control[i].opacity,10,100);
+        (void)snprintf(key,sizeof(key),"%s_enabled",names[i]);
+        touch->control[i].enabled=Bool(Find(records,count,section,key),touch->control[i].enabled);
     }
     /* Legacy files had two weapon buttons. One forward-cycle control inherits
        the old Next-weapon position (or Prev when only that one was customised).
        Explicit current keys always win, and unrelated settings are untouched. */
     touch_control_layout *weapon=&touch->control[TOUCH_LAYOUT_WEAPON];
-    if(!Find(records,count,"touch","weapon_x")) {
+    if(!Find(records,count,section,"weapon_x")) {
         static const char *const legacy[]={"weapon_next_x","weapon_prev_x"};
         for(unsigned i=0;i<2;++i) {
-            const record *r=Find(records,count,"touch",legacy[i]);
+            const record *r=Find(records,count,section,legacy[i]);
             if(r) { weapon->x=Number(r,weapon->x,0,1000);break; }
         }
     }
-    if(!Find(records,count,"touch","weapon_y")) {
+    if(!Find(records,count,section,"weapon_y")) {
         static const char *const legacy[]={"weapon_next_y","weapon_prev_y"};
         for(unsigned i=0;i<2;++i) {
-            const record *r=Find(records,count,"touch",legacy[i]);
+            const record *r=Find(records,count,section,legacy[i]);
             if(r) { weapon->y=Number(r,weapon->y,0,1000);break; }
         }
     }
-    if(!Find(records,count,"touch","weapon_scale")) {
+    if(!Find(records,count,section,"weapon_scale")) {
         static const char *const legacy[]={"weapon_next_scale","weapon_prev_scale"};
         for(unsigned i=0;i<2;++i) {
-            const record *r=Find(records,count,"touch",legacy[i]);
+            const record *r=Find(records,count,section,legacy[i]);
             if(r) { weapon->scale=Number(r,weapon->scale,50,160);break; }
         }
     }
+}
+static void GamepadSection(const record *records,unsigned count,const char *section,ct_gamepad_config *pad)
+{
+    pad->deadzone=Number(Find(records,count,section,"deadzone"),pad->deadzone,0,85);
+    pad->sensitivity=Number(Find(records,count,section,"sensitivity"),pad->sensitivity,25,300);
+    pad->invert=Bool(Find(records,count,section,"invert_x"),pad->invert);
+    pad->auto_hide=Bool(Find(records,count,section,"auto_hide"),pad->auto_hide);
+    pad->manual_override=Bool(Find(records,count,section,"manual_override"),pad->manual_override);
 }
 static void Apply(const record *records,unsigned count)
 {
@@ -268,31 +309,39 @@ static void Apply(const record *records,unsigned count)
         }
         if(!VL_DisplaySet(&d)) (void)Error("SDL rejected restored display settings; other preferences loaded");
     }
-    touch_config touch;TouchConfig_Defaults(&touch);
-    static const char *const modes[]={"automatic","always","hidden"};
-    const record *visibility=Find(records,count,"touch","visibility");
-    if(visibility) {
-        bool found=false;
-        for(unsigned i=0;i<3;++i)
-            if(visibility->type==STRING && !strcmp(visibility->text,modes[i])) { touch.visibility=i;found=true; }
-        if(!found) Warn("touch","visibility");
+    /* Controller profiles are versioned snapshots of the three input
+       surfaces. A file written before profiles existed simply has none; the
+       live [touch]/[gamepad] sections still load into the default profile. */
+    ct_controller_profile list[CT_CONTROLLER_PROFILES_MAX];unsigned profile_count=0;
+    unsigned stored=Number(Find(records,count,"controller_profiles","count"),0,0,CT_CONTROLLER_PROFILES_MAX);
+    int active=(int)Number(Find(records,count,"controller_profiles","active"),0,0U,CT_CONTROLLER_PROFILES_MAX-1U);
+    for(unsigned i=0;i<stored;++i) {
+        char section[NAME_SIZE],menu_section[NAME_SIZE],pad_section[NAME_SIZE];
+        (void)snprintf(section,sizeof(section),"profile_%u",i);
+        (void)snprintf(menu_section,sizeof(menu_section),"profile_%u_menu",i);
+        (void)snprintf(pad_section,sizeof(pad_section),"profile_%u_gamepad",i);
+        const record *name=Find(records,count,section,"name");
+        CT_ControllerProfileDefaults(&list[i],name && name->type==STRING?name->text:NULL);
+        GamepadSection(records,count,pad_section,&list[i].gamepad);
+        TouchLayout(records,count,section,&list[i].gameplay);
+        TouchLayout(records,count,menu_section,&list[i].menu);
+        ++profile_count;
     }
-    static const char *const styles[]={"classic","modern"};
-    const record *style=Find(records,count,"touch","style");
-    if(style) {
-        bool found=false;
-        for(unsigned i=0;i<2;++i)
-            if(style->type==STRING && !strcmp(style->text,styles[i])) { touch.style=i;found=true; }
-        if(!found) Warn("touch","style");
-    }
-    touch.opacity=Number(Find(records,count,"touch","opacity"),touch.opacity,10,100);
-    touch.size=Number(Find(records,count,"touch","size"),touch.size,50,160);
-    touch.deadzone=Number(Find(records,count,"touch","deadzone"),touch.deadzone,0,85);
-    touch.sensitivity=Number(Find(records,count,"touch","sensitivity"),touch.sensitivity,1,40);
-    touch.invert=Bool(Find(records,count,"touch","invert_horizontal"),touch.invert);
-    touch.scale=Number(Find(records,count,"touch","scale"),touch.scale,50,160);
-    TouchLayout(records,count,&touch);
+    if(profile_count) CT_ControllerProfileLoad(list,profile_count,active);
+    /* Live sections describe the active profile and take precedence over the
+       snapshot, so older files and hand edits remain authoritative. Start
+       from the loaded profile so partial live sections cannot reset fields
+       that only the profile supplied. */
+    touch_config touch;TouchConfig_Get(&touch);
+    TouchLayout(records,count,"touch",&touch);
     (void)TouchConfig_Set(&touch);
+    touch_config menu;TouchConfig_GetMenu(&menu);
+    TouchLayout(records,count,"touch_menu",&menu);
+    (void)TouchConfig_SetMenu(&menu);
+    ct_gamepad_config pad;CT_GamepadGet(&pad);
+    GamepadSection(records,count,"gamepad",&pad);
+    (void)CT_GamepadSet(&pad);
+    CT_ControllerProfileCapture();
     TouchOverlay_ClearAll();
 }
 config_result Config_Load(const char *dir)
@@ -318,13 +367,55 @@ config_result Config_Load(const char *dir)
 }
 static bool Append(char *out,size_t *length,const char *format,...)
 {
-    va_list args;va_start(args,format);int n=vsnprintf(out+*length,8192-*length,format,args);va_end(args);
-    if(n<0 || (size_t)n>=8192-*length) return false;
+    va_list args;va_start(args,format);int n=vsnprintf(out+*length,65536-*length,format,args);va_end(args);
+    if(n<0 || (size_t)n>=65536-*length) return false;
     *length+=(size_t)n;return true;
+}
+static bool AppendTouch(char *out,size_t *n,const char *section,
+                        const touch_config *touch,bool include_header)
+{
+    static const char *const modes[]={"automatic","always","hidden"};
+    static const char *const styles[]={"classic","modern"};
+    static const char *const names[]={"move","fire","use","weapon","menu"};
+    if(include_header && !Append(out,n,"\n[%s]\n",section)) return false;
+    if(!Append(out,n,"visibility = \"%s\"\nstyle = \"%s\"\nopacity = %u\nsize = %u\ndeadzone = %u\n"
+               "sensitivity = %u\ninvert_horizontal = %s\nscale = %u\n"
+               "move_sensitivity = %u\nturn_sensitivity = %u\naim_sensitivity = %u\n"
+               "aim_start = %u\naim_side = %u\nrun_mode = %u\nfloating = %s\n",
+               modes[touch->visibility<3?touch->visibility:0],
+               styles[touch->style<2?touch->style:0],touch->opacity,touch->size,
+               touch->deadzone,touch->sensitivity,touch->invert?"true":"false",touch->scale,
+               touch->move_sensitivity,touch->turn_sensitivity,touch->aim_sensitivity,
+               touch->aim_start,touch->aim_side,touch->run_mode,touch->floating?"true":"false"))
+        return false;
+    for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i)
+        if(!Append(out,n,"%s_x = %u\n%s_y = %u\n%s_scale = %u\n%s_opacity = %u\n%s_enabled = %s\n",
+                   names[i],touch->control[i].x,names[i],touch->control[i].y,
+                   names[i],touch->control[i].scale,names[i],touch->control[i].opacity,
+                   names[i],touch->control[i].enabled?"true":"false")) return false;
+    return true;
+}
+static bool AppendGamepad(char *out,size_t *n,const char *section,
+                          const ct_gamepad_config *pad,bool include_header)
+{
+    if(include_header && !Append(out,n,"\n[%s]\n",section)) return false;
+    return Append(out,n,"deadzone = %u\nsensitivity = %u\ninvert_x = %s\nauto_hide = %s\nmanual_override = %s\n",
+                  pad->deadzone,pad->sensitivity,pad->invert?"true":"false",
+                  pad->auto_hide?"true":"false",pad->manual_override?"true":"false");
+}
+static bool AppendName(char *out,size_t *n,const char *name)
+{
+    if(!Append(out,n,"name = \"")) return false;
+    for(const unsigned char *s=(const unsigned char *)name;*s;++s) {
+        if(*s=='"' || *s=='\\') { if(!Append(out,n,"\\%c",*s)) return false; }
+        else if(*s<32 || *s==127) { if(!Append(out,n," ")) return false; }
+        else if(!Append(out,n,"%c",*s)) return false;
+    }
+    return Append(out,n,"\"\n");
 }
 bool Config_Save(const char *dir)
 {
-    error[0]=0;char path[4096],out[8192];size_t n=0;if(!Path(path,dir)) return false;
+    error[0]=0;char path[4096],out[65536];size_t n=0;if(!Path(path,dir)) return false;
     display_settings d;if(!VL_DisplayPreferences(&d)) return Error("Cannot snapshot display preferences");
     if(!Append(out,&n,"# Wolf3D Revive preferences; separate from original data and saves.\nschema_version = 1\n\n[controls]\npreset = \"%s\"\n",CT_Preset()==CT_MODERN?"modern":"classic")) return Error("Configuration output overflow");
     for(unsigned i=0;i<2;++i) {
@@ -337,14 +428,27 @@ bool Config_Save(const char *dir)
     if(!Append(out,&n,"\n[audio]\nmusic_volume = %u\neffects_volume = %u\nmusic_enabled = %s\neffects_enabled = %s\n\n[display]\nfullscreen = %s\ninteger_scaling = %s\nwindow_width = %d\nwindow_height = %d\nrenderer = \"%s\"\ninterface = \"%s\"\nrender_width = %u\nrender_height = %u\n",music,effects,music_on?"true":"false",effects_on?"true":"false",d.fullscreen?"true":"false",d.integer?"true":"false",d.width,d.height,d.high_resolution?"high_resolution":"original",d.enhanced_ui?"enhanced":"classic",d.render_width,d.render_height)) return Error("Configuration output overflow");
     static const char *const ratios[]={"auto","4:3","16:9","16:10","21:9","32:9"};
     if(!Append(out,&n,"render_auto = %s\nvsync = %s\nfilter = \"%s\"\naspect_ratio = \"%s\"\nsmooth_rendering = %s\n\n[classic]\nview_size = %u\n",d.render_auto?"true":"false",d.vsync?"true":"false",d.linear?"linear":"nearest",ratios[d.aspect<6?d.aspect:0],d.smooth?"true":"false",ViewSize())) return Error("Configuration output overflow");
+    /* Persist whatever the live settings currently are in the active profile. */
+    CT_ControllerProfileCapture();
     touch_config touch;TouchConfig_Get(&touch);
-    static const char *const modes[]={"automatic","always","hidden"};
-    static const char *const styles[]={"classic","modern"};
-    if(!Append(out,&n,"\n[touch]\nvisibility = \"%s\"\nstyle = \"%s\"\nopacity = %u\nsize = %u\ndeadzone = %u\nsensitivity = %u\ninvert_horizontal = %s\nscale = %u\n",
-               modes[touch.visibility<3?touch.visibility:0],styles[touch.style<2?touch.style:0],touch.opacity,touch.size,touch.deadzone,touch.sensitivity,touch.invert?"true":"false",touch.scale)) return Error("Configuration output overflow");
-    static const char *const names[]={"move","fire","use","weapon","menu"};
-    for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i)
-        if(!Append(out,&n,"%s_x = %u\n%s_y = %u\n%s_scale = %u\n",names[i],touch.control[i].x,
-                   names[i],touch.control[i].y,names[i],touch.control[i].scale)) return Error("Configuration output overflow");
+    if(!AppendTouch(out,&n,"touch",&touch,true)) return Error("Configuration output overflow");
+    touch_config menu;TouchConfig_GetMenu(&menu);
+    if(!AppendTouch(out,&n,"touch_menu",&menu,true)) return Error("Configuration output overflow");
+    ct_gamepad_config pad;CT_GamepadGet(&pad);
+    if(!AppendGamepad(out,&n,"gamepad",&pad,true)) return Error("Configuration output overflow");
+    ct_controller_profile list[CT_CONTROLLER_PROFILES_MAX];int active=0;
+    unsigned profiles=CT_ControllerProfileExport(list,CT_CONTROLLER_PROFILES_MAX,&active);
+    if(!Append(out,&n,"\n[controller_profiles]\ncount = %u\nactive = %d\n",profiles,active)) return Error("Configuration output overflow");
+    for(unsigned i=0;i<profiles;++i) {
+        char section[NAME_SIZE],menu_section[NAME_SIZE],pad_section[NAME_SIZE];
+        (void)snprintf(section,sizeof(section),"profile_%u",i);
+        (void)snprintf(menu_section,sizeof(menu_section),"profile_%u_menu",i);
+        (void)snprintf(pad_section,sizeof(pad_section),"profile_%u_gamepad",i);
+        if(!Append(out,&n,"\n[%s]\n",section)) return Error("Configuration output overflow");
+        if(!AppendName(out,&n,list[i].name)) return Error("Configuration output overflow");
+        if(!AppendTouch(out,&n,section,&list[i].gameplay,false)) return Error("Configuration output overflow");
+        if(!AppendTouch(out,&n,menu_section,&list[i].menu,true)) return Error("Configuration output overflow");
+        if(!AppendGamepad(out,&n,pad_section,&list[i].gamepad,true)) return Error("Configuration output overflow");
+    }
     return SaveFile_WriteAtomic(path,out,n,true) || Error("Cannot atomically replace configuration; previous file retained");
 }

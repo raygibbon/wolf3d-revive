@@ -6,6 +6,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gamepad.h>
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum { MAX_GAMEPADS=8 };
@@ -17,6 +18,7 @@ static SDL_Gamepad *active_pad;
 static unsigned pending_ui,pending_weapon;
 static bool previous_button[SDL_GAMEPAD_BUTTON_COUNT];
 static bool initialized;
+static bool gameplay_enabled,gameplay_armed;
 
 void Controller_MapStick(float x,float y,float *move_x,float *move_y)
 {
@@ -51,8 +53,15 @@ static void SyncHistory(void)
 }
 void Controller_ClearTransientState(void)
 {
+    gameplay_armed=false;
     ClearPending();
     SyncHistory();
+}
+void Controller_SetGameplay(bool enabled)
+{
+    if(gameplay_enabled==enabled) return;
+    gameplay_enabled=enabled;gameplay_armed=false;
+    Controller_ClearTransientState();CT_VirtualClearEdges();
 }
 static void Refresh(void)
 {
@@ -63,7 +72,9 @@ static void Refresh(void)
         if(!active_pad || (unsigned)pads[i].id<(unsigned)active_id) {
             active_pad=pads[i].pad;active_id=pads[i].id;
         }
-    if(!active_pad || old_pad!=active_pad || old_id!=active_id) Controller_ClearTransientState();
+    if(!active_pad || old_pad!=active_pad || old_id!=active_id) {
+        gameplay_armed=false;Controller_ClearTransientState();
+    }
     TouchOverlay_SetControllerCount(count);
 }
 static void Add(SDL_JoystickID id)
@@ -109,6 +120,7 @@ void Controller_Shutdown(void)
     TouchOverlay_SetControllerCount(0);
     SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
     initialized=false;
+    gameplay_enabled=false;gameplay_armed=false;
 }
 void Controller_HandleEvent(const void *opaque)
 {
@@ -135,9 +147,25 @@ static void Edge(SDL_GamepadButton button,unsigned flag)
 void Controller_Pump(void)
 {
     if(!initialized || !active_pad) return;
+    ct_gamepad_config cfg;
+    CT_GamepadGet(&cfg);
     ct_virtual_state state;
     memset(&state,0,sizeof(state));
-    state.deadzone=CT_VDEADZONE;
+    if(gameplay_enabled && !gameplay_armed) {
+        bool neutral=true;
+        for(int axis=SDL_GAMEPAD_AXIS_LEFTX;axis<=SDL_GAMEPAD_AXIS_RIGHTY;++axis)
+            if(abs((int)SDL_GetGamepadAxis(active_pad,(SDL_GamepadAxis)axis))>6000) neutral=false;
+        if(SDL_GetGamepadAxis(active_pad,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)>8192 ||
+           SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_SOUTH) ||
+           SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_LEFT_STICK) ||
+           SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_DPAD_UP) ||
+           SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_DPAD_DOWN) ||
+           SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_DPAD_LEFT) ||
+           SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) neutral=false;
+        if(neutral) gameplay_armed=true;
+    }
+    state.deadzone=(float)cfg.deadzone/100.0f;
+    if(!(state.deadzone>0.0f && state.deadzone<0.95f)) state.deadzone=CT_VDEADZONE;
     float lx=(float)SDL_GetGamepadAxis(active_pad,SDL_GAMEPAD_AXIS_LEFTX)/32767.0f;
     float ly=(float)SDL_GetGamepadAxis(active_pad,SDL_GAMEPAD_AXIS_LEFTY)/32767.0f;
     Controller_MapStick(lx,-ly,&state.move_x,&state.move_y);
@@ -147,13 +175,16 @@ void Controller_Pump(void)
     if(SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_DPAD_DOWN)) state.buttons|=CT_VBACK;
     if(SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_DPAD_LEFT)) state.buttons|=CT_VSTRAFE_LEFT;
     if(SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) state.buttons|=CT_VSTRAFE_RIGHT;
-    touch_config cfg;TouchConfig_Get(&cfg);
+    unsigned turn_sensitivity=cfg.sensitivity/10U;
+    if(!turn_sensitivity) turn_sensitivity=1U;
     state.turn=Controller_MapTurn((float)SDL_GetGamepadAxis(active_pad,SDL_GAMEPAD_AXIS_RIGHTX)/32767.0f,
-                                   cfg.sensitivity,cfg.invert,CONTROLLER_TURN_DEADZONE);
+                                   turn_sensitivity,cfg.invert,
+                                   (float)cfg.deadzone/100.0f);
     if((float)SDL_GetGamepadAxis(active_pad,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)/32767.0f>0.25f) state.buttons|=CT_VFIRE;
     if(SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_SOUTH)) state.buttons|=CT_VUSE;
     if(SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_LEFT_STICK)) state.buttons|=CT_VRUN;
-    CT_VirtualSet(1,&state);
+    if(gameplay_enabled && gameplay_armed) CT_VirtualSet(1,&state);
+    else CT_VirtualClear(1);
     Edge(SDL_GAMEPAD_BUTTON_DPAD_UP,W3R_UI_UP);
     Edge(SDL_GAMEPAD_BUTTON_DPAD_DOWN,W3R_UI_DOWN);
     Edge(SDL_GAMEPAD_BUTTON_DPAD_LEFT,W3R_UI_LEFT);

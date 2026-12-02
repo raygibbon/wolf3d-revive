@@ -5,6 +5,8 @@
 #include "platform/android_data.h"
 #include "platform/config_file.h"
 #include "platform/controller_input.h"
+#include "platform/controller_config_bridge.h"
+#include "platform/controller_ui.h"
 #include "platform/touch_overlay.h"
 #include "platform/touch_tracker.h"
 #include "platform/ui_events.h"
@@ -202,6 +204,30 @@ static touch_config DefaultTouch(void)
 static bool MovingForward(void)
 {
     ct_virtual_move move;CT_VirtualMove(&move);return move.forward>0.5f;
+}
+static void TouchTuning(void)
+{
+    touch_config cfg=DefaultTouch();cfg.style=TOUCH_STYLE_MODERN;
+    cfg.move_sensitivity=50;cfg.run_mode=2;cfg.aim_start=60;
+    CHECK(TouchConfig_Set(&cfg));
+    TouchOverlay_SetContext(TOUCH_CONTEXT_GAMEPLAY);
+    TouchOverlay_SetLayout(960,720,0,0,960,720);TouchOverlay_SetControllerCount(0);
+    TouchOverlay_FingerDown(1,0.15f,0.64f);
+    TouchOverlay_FingerMove(1,0.15f,0.50f);TouchOverlay_Pump();
+    ct_virtual_move move;CT_VirtualMove(&move);CHECK(move.forward>0.1f && move.forward<0.7f && !move.run);
+    TouchOverlay_FingerUp(1,false);TouchOverlay_ClearAll();
+    TouchOverlay_FingerDown(2,0.50f,0.40f);CHECK(!TouchOverlay_FingerHeld(2));
+    TouchOverlay_FingerDown(3,0.70f,0.40f);CHECK(TouchOverlay_FingerHeld(3));
+    TouchOverlay_FingerMove(3,0.75f,0.40f);TouchOverlay_Pump();CHECK(CT_MouseTurn()!=0);
+    TouchOverlay_ClearAll();cfg.aim_side=1;cfg.run_mode=1;CHECK(TouchConfig_Set(&cfg));
+    TouchOverlay_FingerDown(4,0.30f,0.40f);CHECK(TouchOverlay_FingerHeld(4));
+    TouchOverlay_Pump();CT_VirtualMove(&move);CHECK(move.run);
+    TouchOverlay_ClearAll();cfg.floating=true;cfg.run_mode=2;CHECK(TouchConfig_Set(&cfg));
+    TouchOverlay_FingerDown(5,0.18f,0.64f);TouchOverlay_Pump();
+    CT_VirtualMove(&move);CHECK(move.forward==0.0f && move.strafe==0.0f);
+    TouchOverlay_FingerMove(5,0.18f,0.54f);TouchOverlay_Pump();
+    CT_VirtualMove(&move);CHECK(move.forward>0.0f && !move.run);
+    TouchOverlay_ClearAll();cfg=DefaultTouch();CHECK(TouchConfig_Set(&cfg));
 }
 static bool TapControl(w3r_finger_id finger,int role)
 {
@@ -407,17 +433,36 @@ static void Overlay(void)
     /* Visible menu controls map to original menu actions; no gameplay action
        survives a menu pump. A tap outside them still reaches original pixels. */
     TouchOverlay_SetMenuMode(true);TouchOverlay_ClearAll();CT_Clear();
-    TouchOverlay_FingerDown(20,0.89f,0.85f); /* fire = confirm */
+    CHECK(TapControl(20,W3R_TOUCH_FIRE)); /* fire = confirm */
+    CHECK(!CT_Down(CT_FIRE) && !CT_Pressed(CT_FIRE));
     CHECK((TouchOverlay_ConsumeUI(NULL)&W3R_UI_CONFIRM)!=0);
     TouchOverlay_FingerUp(20,false);
-    TouchOverlay_FingerDown(21,0.68f,0.88f); /* interact = back */
+    CHECK(TapControl(21,W3R_TOUCH_USE)); /* interact = back */
+    CHECK(!CT_Down(CT_USE) && !CT_Pressed(CT_USE));
     CHECK((TouchOverlay_ConsumeUI(NULL)&W3R_UI_BACK)!=0);
     TouchOverlay_FingerUp(21,false);
-    TouchOverlay_FingerDown(22,0.15f,0.64f);
-    TouchOverlay_FingerMove(22,0.15f,0.50f);TouchOverlay_Pump();
+    float menu_x,menu_y,menu_r;
+    CHECK(TouchOverlay_ControlBounds(W3R_TOUCH_MOVE,&menu_x,&menu_y,&menu_r));
+    CHECK(TapControl(22,W3R_TOUCH_MOVE));
+    TouchOverlay_FingerMove(22,menu_x/960.0f,(menu_y-menu_r)/720.0f);TouchOverlay_Pump();
     CHECK((TouchOverlay_ConsumeUI(NULL)&W3R_UI_UP)!=0);
     CHECK(!CT_Down(CT_FORWARD) && !CT_Down(CT_FIRE) && CT_MouseTurn()==0);
-    TouchOverlay_FingerUp(22,false);
+    TouchOverlay_FingerUp(22,false);TouchOverlay_Pump();
+    /* Each arrow also works as a direct press, without a joystick drag. */
+    const float offsets[4][2]={{0.0f,-0.75f},{0.0f,0.75f},{-0.75f,0.0f},{0.75f,0.0f}};
+    const unsigned directions[4]={W3R_UI_UP,W3R_UI_DOWN,W3R_UI_LEFT,W3R_UI_RIGHT};
+    for(unsigned i=0;i<4;++i) {
+        TouchOverlay_FingerDown(100+i,(menu_x+offsets[i][0]*menu_r)/960.0f,
+                                (menu_y+offsets[i][1]*menu_r)/720.0f);
+        TouchOverlay_Pump();CHECK(TouchOverlay_ConsumeUI(NULL)==directions[i]);
+        TouchOverlay_FingerUp(100+i,false);TouchOverlay_Pump();
+        CHECK(TouchOverlay_ConsumeUI(NULL)==0 && !CT_Down(CT_FIRE));
+    }
+    for(unsigned i=0;i<2;++i) {
+        TouchOverlay_FingerDown(110+i,menu_x/960.0f,(menu_y-0.75f*menu_r)/720.0f);
+        TouchOverlay_FingerUp(110+i,false);
+        CHECK(TouchOverlay_ConsumeUI(NULL)==W3R_UI_UP);
+    }
     TouchOverlay_FingerDown(23,0.40f,0.91f); /* weapon cycle is gameplay-only */
     CHECK(TouchOverlay_ConsumeUI(NULL)==0);
     TouchOverlay_FingerUp(23,false);
@@ -500,6 +545,7 @@ static void OverlayGeometry(void)
     CHECK(TouchOverlay_Visible());
     uint32_t before=Hash(framebuffer,VL_PIXELS);
     CHECK(VW_UpdateScreen());
+    CHECK(TouchOverlay_TestIconsReady());
     int logical_w=0,logical_h=0,cached_w=0,cached_h=0,cached_mode=0;
     SDL_RendererLogicalPresentation mode=SDL_LOGICAL_PRESENTATION_DISABLED;
     int window_count=0;SDL_Window **windows=SDL_GetWindows(&window_count);
@@ -514,7 +560,9 @@ static void OverlayGeometry(void)
        presentation cache. The composition pass must restore the cached mode,
        not silently preserve the reset state. */
     CHECK(SDL_SetRenderLogicalPresentation(presenter,0,0,SDL_LOGICAL_PRESENTATION_DISABLED));
+    TouchOverlay_ReleaseResources();CHECK(!TouchOverlay_TestIconsReady());
     CHECK(VW_UpdateScreen());
+    CHECK(TouchOverlay_TestIconsReady());
     logical_w=logical_h=cached_w=cached_h=cached_mode=0;
     mode=SDL_LOGICAL_PRESENTATION_DISABLED;
     CHECK(SDL_GetRenderLogicalPresentation(presenter,&logical_w,&logical_h,&mode));
@@ -740,6 +788,11 @@ static void TouchMenu(const char *data)
     touch_config defaults=DefaultTouch();
     CHECK(TouchConfig_Set(&defaults));
     IN_ClearKeysDown();ResetMenuCursor(0);CHECK(BeginControlsMenu());
+    MenuPulse(sc_DownArrow);MenuPulse(sc_Enter);
+    for(unsigned i=0;i<6;++i) MenuPulse(sc_DownArrow);
+    MenuPulse(sc_Enter);CHECK(ControllerUI_Active());ControllerUI_Close();
+    ControllerSetup_Connect(NULL); /* Exercise legacy fallback without a platform panel. */
+    IN_ClearKeysDown();ResetMenuCursor(0);CHECK(BeginControlsMenu());
     MenuPulse(sc_DownArrow); /* Customize controls */
     MenuPulse(sc_Enter);     /* options page */
     for(unsigned i=0;i<6;++i) MenuPulse(sc_DownArrow); /* Touch controls row */
@@ -766,6 +819,7 @@ static void LayoutEditor(const char *data)
     touch_config baseline;TouchConfig_Defaults(&baseline);
     touch_config current;
     MM_Startup();CHECK(CA_Startup(data));CHECK(VL_SetPalette(gamepal,768));CHECK(VL_Startup());
+    ControllerSetup_Connect(NULL); /* Exercise legacy fallback without a platform panel. */
     CHECK(TouchConfig_Set(&baseline));
     TouchOverlay_SetLayout(960,720,0,0,960,720);
     TouchOverlay_SetMenuMode(true);TouchOverlay_SetControllerCount(0);TouchOverlay_ClearAll();
@@ -855,6 +909,18 @@ static void LayoutEditor(const char *data)
     CHECK(HandleControlsMenu()>=0);
     CHECK(DrawControlsMenu());
 
+    /* The original in-game editor has touchable save and cancel controls. */
+    TouchEditor_Enter();CHECK(TouchEditor_Active());
+    TouchEditor_Select(TOUCH_LAYOUT_USE);TouchEditor_Size(1);
+    TouchOverlay_FingerDown(70,0.60f,0.09f);
+    CHECK(!TouchEditor_Active());TouchConfig_Get(&current);
+    CHECK(SameLayout(&current,&baseline));
+    TouchEditor_Enter();CHECK(TouchEditor_Active());
+    TouchEditor_Select(TOUCH_LAYOUT_USE);TouchEditor_Size(1);
+    TouchOverlay_FingerDown(71,0.40f,0.09f);
+    CHECK(!TouchEditor_Active());TouchConfig_Get(&current);
+    CHECK(current.control[TOUCH_LAYOUT_USE].scale==110);
+
     TouchOverlay_SetMenuMode(false);
     CHECK(TouchConfig_Set(&baseline));
     VL_Shutdown();CA_Shutdown();MM_Shutdown();CHECK(!MM_TotalBytes());
@@ -875,6 +941,254 @@ static void Controller(void)
     unsigned weapon=99;CHECK(Controller_ConsumeUI(&weapon)==0 && weapon==0);
     Controller_HandleEvent(NULL);Controller_Pump();Controller_ClearTransientState();
     Controller_Shutdown();
+    /* Exercise context transitions with an SDL virtual gamepad. */
+    CHECK(SDL_InitSubSystem(SDL_INIT_GAMEPAD));
+    SDL_VirtualJoystickDesc desc;SDL_INIT_INTERFACE(&desc);
+    desc.type=SDL_JOYSTICK_TYPE_GAMEPAD;desc.naxes=SDL_GAMEPAD_AXIS_COUNT;
+    desc.nbuttons=SDL_GAMEPAD_BUTTON_COUNT;
+    desc.axis_mask=(1U<<SDL_GAMEPAD_AXIS_COUNT)-1U;
+    desc.button_mask=(1U<<SDL_GAMEPAD_BUTTON_COUNT)-1U;
+    SDL_JoystickID id=SDL_AttachVirtualJoystick(&desc);CHECK(id!=0);
+    SDL_Joystick *stick=SDL_OpenJoystick(id);CHECK(stick);
+    Controller_Init();CHECK(Controller_Count()==1);
+    CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,32767));
+    CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_LEFTY,-25000));
+    SDL_UpdateJoysticks();Controller_SetGameplay(false);Controller_Pump();
+    ct_virtual_move move;CT_VirtualMove(&move);CHECK(move.forward==0.0f && !CT_Down(CT_FIRE));
+    Controller_SetGameplay(true);Controller_Pump();CT_VirtualMove(&move);
+    CHECK(move.forward==0.0f && !CT_Down(CT_FIRE));
+    CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,-32768));
+    CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_LEFTY,0));
+    SDL_UpdateJoysticks();Controller_Pump();
+    CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,32767));
+    CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_LEFTY,-25000));
+    SDL_UpdateJoysticks();Controller_Pump();CT_VirtualMove(&move);
+    CHECK(move.forward>0.0f && CT_Down(CT_FIRE));
+    Controller_ClearTransientState();CT_VirtualClearEdges();Controller_Pump();CT_VirtualMove(&move);
+    CHECK(move.forward==0.0f && !CT_Down(CT_FIRE));
+    Controller_SetGameplay(false);Controller_Pump();CT_VirtualMove(&move);
+    CHECK(move.forward==0.0f && !CT_Down(CT_FIRE));
+    Controller_Shutdown();SDL_CloseJoystick(stick);CHECK(SDL_DetachVirtualJoystick(id));
+    SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+}
+
+static void ControllerSetup(const char *dir)
+{
+    CHECK(VL_Startup()); /* Config_Save snapshots live display preferences */
+    ControllerUI_Init();
+    CHECK(ControllerSetup_Available());
+    ControllerUI_TestReset();
+    CHECK(!ControllerUI_Active());
+    ControllerSetup_Open();CHECK(ControllerUI_Active());
+    ControllerUI_Close();CHECK(!ControllerUI_Active());
+    CHECK(ControllerUI_ConsumeSaveRequest() && !ControllerUI_ConsumeSaveRequest());
+
+    /* A platform editor stages changes; cancel or malformed results leave
+       gameplay, menu and gamepad settings unchanged. */
+    controller_config_session edit;ControllerConfig_Begin(&edit);
+    touch_config initial_game=edit.gameplay,initial_menu=edit.menu;
+    ct_gamepad_config initial_pad=edit.gamepad;
+    edit.gameplay.opacity=initial_game.opacity==100?95:initial_game.opacity+5;
+    edit.menu.control[0].x=1001;
+    CHECK(!ControllerConfig_Commit(&edit));
+    touch_config unchanged;TouchConfig_Get(&unchanged);CHECK(unchanged.opacity==initial_game.opacity);
+    TouchConfig_GetMenu(&unchanged);CHECK(unchanged.control[0].x==initial_menu.control[0].x);
+    ControllerConfig_Cancel(&edit);CHECK(!ControllerConfig_Commit(&edit));
+    ControllerConfig_Begin(&edit);
+    edit.gameplay.opacity=initial_game.opacity==100?95:initial_game.opacity+5;
+    edit.menu.opacity=initial_menu.opacity==100?95:initial_menu.opacity+5;
+    edit.gamepad.deadzone=initial_pad.deadzone==85?80:initial_pad.deadzone+5;
+    CHECK(ControllerConfig_Commit(&edit) && !ControllerConfig_Commit(&edit));
+    TouchConfig_Get(&unchanged);CHECK(unchanged.opacity!=initial_game.opacity);
+    TouchConfig_GetMenu(&unchanged);CHECK(unchanged.opacity!=initial_menu.opacity);
+    ControllerConfig_Begin(&edit);edit.gameplay=initial_game;edit.menu=initial_menu;edit.gamepad=initial_pad;
+    CHECK(ControllerConfig_Commit(&edit));
+
+    /* Profile CRUD and name trimming. */
+    CHECK(CT_ControllerProfileCount()==1 && CT_ControllerProfileActive()==0);
+    const ct_controller_profile *profile=CT_ControllerProfileGet(0);
+    CHECK(profile && !strcmp(profile->name,"Default"));
+    CHECK(CT_ControllerProfileAdd("Racing"));
+    CHECK(CT_ControllerProfileRename(1,"  Track  "));
+    profile=CT_ControllerProfileGet(1);
+    CHECK(profile && !strcmp(profile->name,"Track"));
+    CHECK(CT_ControllerProfileDuplicate(1));
+    profile=CT_ControllerProfileGet(2);
+    CHECK(profile && !strcmp(profile->name,"Track Copy"));
+
+    /* Capture keeps gameplay, menu and gamepad surfaces independent. */
+    touch_config gameplay;TouchConfig_Defaults(&gameplay);TouchConfig_Get(&gameplay);
+    gameplay.visibility=TOUCH_VISIBILITY_ALWAYS;gameplay.style=TOUCH_STYLE_MODERN;
+    gameplay.opacity=70;gameplay.turn_sensitivity=175;
+    CHECK(TouchConfig_Set(&gameplay));
+    touch_config menu;TouchConfig_GetMenu(&menu);
+    menu.visibility=TOUCH_VISIBILITY_HIDDEN;menu.opacity=50;
+    CHECK(TouchConfig_SetMenu(&menu));
+    ct_gamepad_config pad;CT_GamepadDefaults(&pad);
+    pad.deadzone=40;pad.sensitivity=140;pad.invert=true;pad.auto_hide=false;pad.manual_override=true;
+    CHECK(CT_GamepadSet(&pad));
+    CHECK(CT_ControllerProfileActive()==0);
+    CT_ControllerProfileCapture();
+
+    CHECK(CT_ControllerProfileAdd("Defaults"));
+    CHECK(CT_ControllerProfileApply(3));
+    touch_config live;TouchConfig_Get(&live);
+    CHECK(live.visibility==TOUCH_VISIBILITY_AUTOMATIC && live.opacity==25 && live.style==TOUCH_STYLE_CLASSIC);
+    CHECK(CT_ControllerProfileApply(0));
+    TouchConfig_Get(&live);
+    CHECK(live.visibility==TOUCH_VISIBILITY_ALWAYS && live.opacity==70 &&
+          live.style==TOUCH_STYLE_MODERN && live.turn_sensitivity==175);
+    TouchConfig_GetMenu(&menu);CHECK(menu.visibility==TOUCH_VISIBILITY_HIDDEN && menu.opacity==50);
+    CT_GamepadGet(&pad);CHECK(pad.deadzone==40 && pad.sensitivity==140 && pad.invert &&
+                              !pad.auto_hide && pad.manual_override);
+
+    /* Deleting a lower profile shifts the active index without changing the
+       selected profile; deleting the active profile falls back deterministically. */
+    CHECK(CT_ControllerProfileApply(3));
+    CHECK(CT_ControllerProfileDelete(1));
+    CHECK(CT_ControllerProfileCount()==3 && CT_ControllerProfileActive()==2);
+    profile=CT_ControllerProfileGet(2);CHECK(profile && !strcmp(profile->name,"Defaults"));
+    CHECK(CT_ControllerProfileDelete(2));
+    CHECK(CT_ControllerProfileCount()==2 && CT_ControllerProfileActive()==1);
+    CHECK(CT_ControllerProfileDelete(0));
+    CHECK(CT_ControllerProfileCount()==1 && CT_ControllerProfileActive()==0);
+
+    /* Loading rejects/repairs out-of-range data in every profile before it can
+       be applied or exported again. */
+    ct_controller_profile seeded[2];
+    CT_ControllerProfileDefaults(&seeded[0],"Broken");
+    CT_ControllerProfileDefaults(&seeded[1],"Valid");
+    seeded[0].gameplay.visibility=9;seeded[0].gameplay.opacity=1;seeded[0].gameplay.size=999;
+    seeded[0].gameplay.control[0].x=5000;
+    seeded[0].menu.visibility=7;seeded[0].menu.opacity=1;
+    seeded[0].gamepad.deadzone=200;seeded[0].gamepad.sensitivity=1;
+    seeded[1].gameplay.visibility=TOUCH_VISIBILITY_ALWAYS;seeded[1].gameplay.opacity=60;
+    seeded[1].menu.visibility=TOUCH_VISIBILITY_HIDDEN;seeded[1].menu.opacity=45;
+    seeded[1].gamepad.deadzone=33;seeded[1].gamepad.sensitivity=175;seeded[1].gamepad.invert=true;
+    CT_ControllerProfileLoad(seeded,2,1);
+    CHECK(CT_ControllerProfileCount()==2 && CT_ControllerProfileActive()==1);
+    profile=CT_ControllerProfileGet(0);
+    /* The out-of-range coordinate is clamped, which makes the layout overlap;
+       the canonical-layout fallback then replaces the whole control array. */
+    touch_config canonical;TouchConfig_Defaults(&canonical);
+    CHECK(profile && profile->gameplay.visibility==TOUCH_VISIBILITY_AUTOMATIC &&
+          profile->gameplay.opacity==10 && profile->gameplay.size==160 &&
+          profile->gameplay.control[0].x==canonical.control[0].x &&
+          profile->menu.visibility==TOUCH_VISIBILITY_AUTOMATIC && profile->menu.opacity==10 &&
+          profile->gamepad.deadzone==85 && profile->gamepad.sensitivity==25);
+    TouchConfig_Get(&live);CHECK(live.visibility==TOUCH_VISIBILITY_ALWAYS && live.opacity==60);
+    TouchConfig_GetMenu(&menu);CHECK(menu.visibility==TOUCH_VISIBILITY_HIDDEN && menu.opacity==45);
+    CT_GamepadGet(&pad);CHECK(pad.deadzone==33 && pad.sensitivity==175 && pad.invert);
+
+    /* Headless panel rows cover every page and stay inside output pixels. */
+    ControllerUI_TestReset();
+    CHECK(ControllerUI_Page()==CONTROLLER_UI_ROOT && ControllerUI_RowCount()==8);
+    CHECK(!ControllerUI_TestSelect(8) && ControllerUI_TestSelect(2));
+    CHECK(ControllerUI_TestAdjust(1));
+    CHECK(ControllerUI_Page()==CONTROLLER_UI_TOUCH && ControllerUI_RowCount()==12);
+    CHECK(ControllerUI_SelectedRow()==0);
+    TouchConfig_Get(&live);unsigned before=live.opacity;
+    CHECK(ControllerUI_TestAdjust(1));TouchConfig_Get(&live);
+    CHECK(live.opacity==(before<100U?before+5U:100U));
+    /* Return to the root page; the layout editor is the root's fourth row. */
+    ControllerUI_TestSetPage(CONTROLLER_UI_ROOT);
+    CHECK(ControllerUI_TestSelect(3) && ControllerUI_TestAdjust(1));
+    CHECK(ControllerUI_Page()==CONTROLLER_UI_LAYOUT);
+    CHECK(ControllerUI_LayoutSelection()==0);
+    TouchConfig_Get(&live);float old_x=(float)live.control[TOUCH_LAYOUT_USE].x,
+                         old_y=(float)live.control[TOUCH_LAYOUT_USE].y;
+    ControllerUI_LayoutSelect(TOUCH_LAYOUT_USE);
+    CHECK(ControllerUI_LayoutNudge(2,-2));
+    TouchConfig_Get(&live);
+    CHECK(live.control[TOUCH_LAYOUT_USE].x==(unsigned)(old_x+10.0f) &&
+          live.control[TOUCH_LAYOUT_USE].y==(unsigned)(old_y-10.0f));
+    CHECK(ControllerUI_LayoutResize(1));TouchConfig_Get(&live);
+    CHECK(live.control[TOUCH_LAYOUT_USE].scale==110);
+    CHECK(ControllerUI_LayoutOpacity(-1));TouchConfig_Get(&live);
+    CHECK(live.control[TOUCH_LAYOUT_USE].opacity==95);
+    CHECK(ControllerUI_LayoutToggleEnabled());TouchConfig_Get(&live);
+    CHECK(!live.control[TOUCH_LAYOUT_USE].enabled);
+
+    float x,y,w,h;unsigned geometry[][2]={{1920U,1080U},{1280U,720U},{960U,720U}};
+    for(unsigned page_index=0;page_index<4;++page_index) {
+        static const int pages[]={CONTROLLER_UI_ROOT,CONTROLLER_UI_TOUCH,
+                                  CONTROLLER_UI_PAD,CONTROLLER_UI_PROFILES};
+        ControllerUI_TestSetPage(pages[page_index]);
+        int rows=ControllerUI_RowCount();CHECK(rows>0);
+        for(int row=0;row<rows;++row)
+            for(unsigned n=0;n<sizeof(geometry)/sizeof(geometry[0]);++n) {
+                CHECK(ControllerUI_RowRect(row,(float)geometry[n][0],(float)geometry[n][1],&x,&y,&w,&h));
+                CHECK(x>=0.0f && y>=0.0f && w>0.0f && h>0.0f &&
+                      x+w<=(float)geometry[n][0] && y+h<=(float)geometry[n][1]);
+            }
+    }
+
+    /* Touch users can save or cancel without a keyboard or gamepad. */
+    ControllerUI_TestReset();ControllerUI_Open();
+    CHECK(ControllerUI_TestSelect(3) && ControllerUI_TestAdjust(1));
+    TouchConfig_Get(&live);unsigned original_x=live.control[TOUCH_LAYOUT_MOVE].x;
+    CHECK(ControllerUI_PointerDown((float)live.control[TOUCH_LAYOUT_USE].x*1.28f,
+                                   (float)live.control[TOUCH_LAYOUT_USE].y*0.72f));
+    ControllerUI_PointerUp(0,0);CHECK(ControllerUI_LayoutSelection()==TOUCH_LAYOUT_USE);
+    unsigned old_scale=live.control[TOUCH_LAYOUT_USE].scale;
+    unsigned old_opacity=live.control[TOUCH_LAYOUT_USE].opacity;
+    bool old_enabled=live.control[TOUCH_LAYOUT_USE].enabled;
+    CHECK(ControllerUI_PointerDown(0.235f*1280.0f,0.165f*720.0f));
+    CHECK(ControllerUI_PointerDown(0.365f*1280.0f,0.165f*720.0f));
+    CHECK(ControllerUI_PointerDown(0.635f*1280.0f,0.165f*720.0f));
+    TouchConfig_Get(&live);
+    CHECK(live.control[TOUCH_LAYOUT_USE].scale==old_scale+10U &&
+          live.control[TOUCH_LAYOUT_USE].opacity==old_opacity-5U &&
+          live.control[TOUCH_LAYOUT_USE].enabled!=old_enabled);
+    /* Hidden controls stay selectable in the editor. */
+    CHECK(ControllerUI_PointerDown((float)live.control[TOUCH_LAYOUT_USE].x*1.28f,
+                                   (float)live.control[TOUCH_LAYOUT_USE].y*0.72f));
+    ControllerUI_PointerUp(0,0);CHECK(ControllerUI_LayoutSelection()==TOUCH_LAYOUT_USE);
+    TouchConfig_GetMenu(&menu);unsigned menu_x=menu.control[TOUCH_LAYOUT_MOVE].x;
+    CHECK(ControllerUI_PointerDown(0.90f*1280.0f,0.165f*720.0f));
+    CHECK(ControllerUI_LayoutNudge(1,0));
+    TouchConfig_GetMenu(&menu);CHECK(menu.control[TOUCH_LAYOUT_MOVE].x==menu_x+5U);
+    TouchConfig_Get(&live);CHECK(live.control[TOUCH_LAYOUT_MOVE].x==original_x);
+    CHECK(ControllerUI_PointerDown(0.90f*1280.0f,0.165f*720.0f));
+    ControllerUI_LayoutSelect(TOUCH_LAYOUT_MOVE);
+    CHECK(ControllerUI_LayoutNudge(1,0));
+    CHECK(ControllerUI_PointerDown(0.78f*1280.0f,0.07f*720.0f));
+    CHECK(ControllerUI_Page()==CONTROLLER_UI_TOUCH && ControllerUI_ConsumeSaveRequest());
+    TouchConfig_Get(&live);CHECK(live.control[TOUCH_LAYOUT_MOVE].x==original_x+5U);
+    ControllerUI_TestSetPage(CONTROLLER_UI_ROOT);
+    CHECK(ControllerUI_TestSelect(3) && ControllerUI_TestAdjust(1));
+    CHECK(ControllerUI_LayoutNudge(1,0));
+    CHECK(ControllerUI_PointerDown(0.91f*1280.0f,0.07f*720.0f));
+    CHECK(ControllerUI_Page()==CONTROLLER_UI_TOUCH);
+    TouchConfig_Get(&live);CHECK(live.control[TOUCH_LAYOUT_MOVE].x==original_x+5U);
+    ControllerUI_Close();
+
+    /* Full profile/config persistence round trip. */
+    CT_ControllerProfileDefaults(&seeded[0],"Classic");
+    CT_ControllerProfileDefaults(&seeded[1],"Persist");
+    seeded[1].gameplay.visibility=TOUCH_VISIBILITY_ALWAYS;seeded[1].gameplay.opacity=65;
+    seeded[1].menu.visibility=TOUCH_VISIBILITY_HIDDEN;seeded[1].menu.opacity=45;
+    seeded[1].gamepad.deadzone=33;seeded[1].gamepad.sensitivity=175;seeded[1].gamepad.invert=true;
+    CT_ControllerProfileLoad(seeded,2,1);
+    CHECK(CT_ControllerProfileApply(1));
+    CHECK(Config_Save(dir));
+    touch_config hidden;TouchConfig_Defaults(&hidden);hidden.visibility=TOUCH_VISIBILITY_HIDDEN;
+    CHECK(TouchConfig_Set(&hidden));
+    ControllerUI_TestReset();
+    CHECK(Config_Load(dir)==CONFIG_LOADED);
+    CHECK(CT_ControllerProfileCount()==2 && CT_ControllerProfileActive()==1);
+    profile=CT_ControllerProfileGet(1);
+    CHECK(profile && !strcmp(profile->name,"Persist") &&
+          profile->gameplay.visibility==TOUCH_VISIBILITY_ALWAYS &&
+          profile->gameplay.opacity==65 && profile->menu.visibility==TOUCH_VISIBILITY_HIDDEN &&
+          profile->menu.opacity==45 && profile->gamepad.deadzone==33 &&
+          profile->gamepad.sensitivity==175 && profile->gamepad.invert);
+    TouchConfig_Get(&live);CHECK(live.visibility==TOUCH_VISIBILITY_ALWAYS && live.opacity==65);
+    TouchConfig_GetMenu(&menu);CHECK(menu.visibility==TOUCH_VISIBILITY_HIDDEN && menu.opacity==45);
+
+    ControllerUI_Shutdown();
+    CHECK(!ControllerSetup_Available());
+    VL_Shutdown();
 }
 
 static void TouchTracker(void)
@@ -1001,7 +1315,7 @@ static void UIContext(void)
     TouchOverlay_SetControllerCount(0);TouchOverlay_ClearAll();CT_Clear();
     float mx,my,mr;CHECK(TouchOverlay_ControlBounds(W3R_TOUCH_MOVE,&mx,&my,&mr) && mr>0.0f);
     TouchOverlay_FingerDown(91,mx/960.0f,my/720.0f);
-    TouchOverlay_FingerMove(91,mx/960.0f,0.50f);
+    TouchOverlay_FingerMove(91,mx/960.0f,(my-mr)/720.0f);
     TouchOverlay_Pump();
     unsigned ui=TouchOverlay_ConsumeUI(NULL);
     CHECK((ui&W3R_UI_UP)!=0 && !(ui&W3R_UI_DOWN));
@@ -1170,12 +1484,14 @@ int main(int argc,char **argv)
     const char *mode=argv[1];
     if(!strcmp(mode,"virtual")) Virtual();
     else if(!strcmp(mode,"overlay")) Overlay();
+    else if(!strcmp(mode,"touch_tuning")) TouchTuning();
     else if(!strcmp(mode,"overlay_geometry")) OverlayGeometry();
     else if(!strcmp(mode,"touch_gameplay")) { CHECK(argc==4);TouchGameplay(argv[2],argv[3]); }
     else if(!strcmp(mode,"touch_menu")) { CHECK(argc==3);TouchMenu(argv[2]); }
     else if(!strcmp(mode,"touch_use")) { CHECK(argc==4);TouchUse(argv[2],argv[3]); }
     else if(!strcmp(mode,"layout_editor")) { CHECK(argc==3);LayoutEditor(argv[2]); }
     else if(!strcmp(mode,"controller")) Controller();
+    else if(!strcmp(mode,"controller_setup")) { CHECK(argc==3);ControllerSetup(argv[2]); }
     else if(!strcmp(mode,"touch_tracker")) TouchTracker();
     else if(!strcmp(mode,"ui_context")) UIContext();
     else if(!strcmp(mode,"touch_settings")) { CHECK(argc==3);TouchSettings(argv[2]); }

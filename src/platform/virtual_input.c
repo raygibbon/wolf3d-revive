@@ -4,6 +4,7 @@
 #include "virtual_input.h"
 #include "touch_overlay.h"
 #include "controller_input.h"
+#include "controller_ui.h"
 #include "touch_tracker.h"
 #include "ui_events.h"
 #include "engine/ID_IN.h"
@@ -43,6 +44,13 @@ static void Weapon(unsigned index)
 }
 void VirtualInput_DispatchUI(ui_state state,unsigned ui,unsigned weapon)
 {
+    bool workshop=state==UI_GAME && WL_WorkshopEnabled();
+    if(workshop) {
+        if(ui&W3R_UI_BACK) WL_WorkshopPickerToggle();
+        if(!WL_WorkshopPickerOpen() && (ui&(W3R_UI_WEAPON_PREV|W3R_UI_WEAPON_NEXT)))
+            WL_WorkshopCycle((ui&W3R_UI_WEAPON_NEXT)?1:-1);
+        ui&=~(unsigned)(W3R_UI_BACK|W3R_UI_WEAPON_PREV|W3R_UI_WEAPON_NEXT|W3R_UI_WEAPON);
+    }
     /* Menu and title-screen touches must never reach gameplay weapon rules. */
     if(state==UI_GAME && (ui&(W3R_UI_WEAPON_PREV|W3R_UI_WEAPON_NEXT)))
         CT_VirtualWeaponCycle((ui&W3R_UI_WEAPON_NEXT)?1:-1);
@@ -64,10 +72,23 @@ void VirtualInput_DispatchUI(ui_state state,unsigned ui,unsigned weapon)
 }
 void VirtualInput_Pump(void)
 {
+    /* The native controller setup panel is a modal platform surface. Gameplay
+       and menu input stay inert; gamepad UI pulses navigate the panel. */
+    if(ControllerUI_Active()) {
+        Controller_SetGameplay(false);
+        CT_VirtualClear(0);CT_VirtualClear(1);CT_VirtualClearEdges();
+        (void)TouchOverlay_ConsumeUI(NULL);
+        Controller_Pump();
+        unsigned weapon=0;
+        ControllerUI_UI(Controller_ConsumeUI(&weapon));
+        return;
+    }
+    Controller_SetGameplay(!TouchOverlay_EditMode() && DemoLoopState()==UI_GAME);
     TouchOverlay_Pump();
     /* Editing pauses gameplay and menu activation, including the gamepad:
        otherwise a held pad could fire or move while the layout is being set. */
     if(TouchOverlay_EditMode()) {
+        Controller_SetGameplay(false);
         CT_VirtualClear(0);CT_VirtualClear(1);CT_VirtualClearEdges();
         (void)TouchOverlay_ConsumeUI(NULL);
         (void)Controller_ConsumeUI(NULL);

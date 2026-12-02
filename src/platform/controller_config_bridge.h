@@ -1,0 +1,18 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* Transaction boundary shared by a platform configuration interface and the
+   existing engine settings. Call only on the SDL/game thread. */
+#ifndef W3R_CONTROLLER_CONFIG_BRIDGE_H
+#define W3R_CONTROLLER_CONFIG_BRIDGE_H
+#include "engine/WL_CONTROLS.h"
+
+typedef struct {
+    touch_config gameplay;
+    touch_config menu;
+    ct_gamepad_config gamepad;
+    bool active;
+} controller_config_session;
+
+void ControllerConfig_Begin(controller_config_session *session);
+bool ControllerConfig_Commit(controller_config_session *session);
+void ControllerConfig_Cancel(controller_config_session *session);
+#endif

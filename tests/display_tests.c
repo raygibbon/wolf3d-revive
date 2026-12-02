@@ -369,7 +369,7 @@ static void Interface(void)
     TouchOverlay_SetMenuMode(true);TouchOverlay_SetControllerCount(0);TouchOverlay_ClearAll();CT_Clear();
     float mx,my,mr;CHECK(TouchOverlay_ControlBounds(W3R_TOUCH_MOVE,&mx,&my,&mr) && mr>0.0f);
     TouchOverlay_FingerDown(502,mx/(float)window_w,my/(float)window_h);
-    TouchOverlay_FingerMove(502,mx/(float)window_w,0.50f);
+    TouchOverlay_FingerMove(502,mx/(float)window_w,(my-mr)/(float)window_h);
     TouchOverlay_Pump();
     unsigned ui=TouchOverlay_ConsumeUI(NULL);
     CHECK((ui&W3R_UI_UP)!=0 && !(ui&W3R_UI_DOWN));
