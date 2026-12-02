@@ -4,6 +4,11 @@
 #ifndef W3R_CONTROLLER_CONFIG_BRIDGE_H
 #define W3R_CONTROLLER_CONFIG_BRIDGE_H
 #include "engine/WL_CONTROLS.h"
+#include <stddef.h>
+
+enum { CONTROLLER_CONFIG_LAYOUT_VALUES=3+TOUCH_LAYOUT_COUNT*5 };
+void ControllerConfig_EncodeLayout(const touch_config *config,int *values);
+bool ControllerConfig_DecodeLayout(touch_config *config,const int *values,size_t count);
 
 typedef struct {
     touch_config gameplay;

@@ -8,6 +8,9 @@
 #include "platform/android_data.h"
 #include "platform/virtual_input.h"
 #include "platform/controller_ui.h"
+#ifdef __ANDROID__
+#include "platform/android_controller_config.h"
+#endif
 #include "engine/ID_SD.h"
 #include "engine/WL_MAIN.h"
 #include "engine/WL_MENU.h"
@@ -211,7 +214,13 @@ save_path=SDL_GetPrefPath(NULL,GameContext_Identity(&game_ctx)->prefs_id);
         /* Keyboard, mouse, touch and physical gamepads share one virtual
            input pump on every platform. */
         VirtualInput_Pump();
-        if(ControllerUI_ConsumeSaveRequest() && save_path && config_writable &&
+#ifdef __ANDROID__
+        AndroidControllerConfig_Poll();
+        bool controller_save=AndroidControllerConfig_ConsumeSave() || ControllerUI_ConsumeSaveRequest();
+#else
+        bool controller_save=ControllerUI_ConsumeSaveRequest();
+#endif
+        if(controller_save && save_path && config_writable &&
            !Config_Save(save_path))
             fprintf(stderr,"Configuration: %s\n",Config_Error());
         if(VL_ConsumeTimingReset()) {

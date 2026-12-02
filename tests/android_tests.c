@@ -988,6 +988,18 @@ static void ControllerSetup(const char *dir)
     controller_config_session edit;ControllerConfig_Begin(&edit);
     touch_config initial_game=edit.gameplay,initial_menu=edit.menu;
     ct_gamepad_config initial_pad=edit.gamepad;
+    int layout_values[CONTROLLER_CONFIG_LAYOUT_VALUES];
+    ControllerConfig_EncodeLayout(&initial_game,layout_values);
+    touch_config decoded=initial_game;
+    CHECK(ControllerConfig_DecodeLayout(&decoded,layout_values,CONTROLLER_CONFIG_LAYOUT_VALUES));
+    CHECK(decoded.control[TOUCH_LAYOUT_FIRE].x==initial_game.control[TOUCH_LAYOUT_FIRE].x);
+    layout_values[3]= -1;
+    CHECK(!ControllerConfig_DecodeLayout(&decoded,layout_values,CONTROLLER_CONFIG_LAYOUT_VALUES));
+    CHECK(decoded.control[0].x==initial_game.control[0].x);
+    layout_values[3]=(int)initial_game.control[0].x;
+    layout_values[7]=2;
+    CHECK(!ControllerConfig_DecodeLayout(&decoded,layout_values,CONTROLLER_CONFIG_LAYOUT_VALUES));
+    CHECK(!ControllerConfig_DecodeLayout(&decoded,layout_values,CONTROLLER_CONFIG_LAYOUT_VALUES-1));
     edit.gameplay.opacity=initial_game.opacity==100?95:initial_game.opacity+5;
     edit.menu.control[0].x=1001;
     CHECK(!ControllerConfig_Commit(&edit));

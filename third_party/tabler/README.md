@@ -21,3 +21,7 @@ The licence is also included at `assets/notices/tabler-icons.txt` for the
 Android package. Any other binary distribution using these icons must include
 the same licence and copyright notice. The original-standalone distribution
 manifest remains default-deny; this addition does not approve a release.
+
+`assets/controller-icons.png` contains the same six 48-pixel alpha masks
+from `src/platform/tabler_icons.h`, assembled horizontally with white RGB for
+the Android configuration preview. It contains no custom RiftDeck weapon icon.

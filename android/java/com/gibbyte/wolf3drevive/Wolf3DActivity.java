@@ -86,4 +86,25 @@ public class Wolf3DActivity extends SDLActivity {
 
     public static native void nativeOnGameDataTree(int requestCode, int resultCode,
                                                    String treeUri, String error);
+    private static native void nativeOnControllerLayout(int token, int[] values);
+
+    /** SDL thread supplies a detached snapshot; Android owns this dialog. */
+    public void showControllerLayout(final int token, final int[] values, final int[] defaults) {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) { nativeOnControllerLayout(token, null); return; }
+            try { ControllerLayoutDialog.show(this, values, defaults,
+                    result -> nativeOnControllerLayout(token, result)); }
+            catch (RuntimeException error) {
+                Log.e(TAG, "Unable to open controller layout", error);
+                nativeOnControllerLayout(token, null);
+            }
+        });
+    }
+
+    public void showControllerLayoutError() {
+        runOnUiThread(() -> android.widget.Toast.makeText(this,
+            "Layout could not be saved. Check control spacing and try again.",
+            android.widget.Toast.LENGTH_LONG).show());
+    }
+
 }

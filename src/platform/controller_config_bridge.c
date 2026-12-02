@@ -2,6 +2,31 @@
 #include "controller_config_bridge.h"
 #include <string.h>
 
+void ControllerConfig_EncodeLayout(const touch_config *c,int *out)
+{
+    if(!c || !out) return;
+    out[0]=(int)c->opacity;out[1]=(int)c->size;out[2]=(int)c->scale;
+    for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) {
+        unsigned j=3+i*5;const touch_control_layout *v=&c->control[i];
+        out[j]=(int)v->x;out[j+1]=(int)v->y;out[j+2]=(int)v->scale;
+        out[j+3]=(int)v->opacity;out[j+4]=v->enabled?1:0;
+    }
+}
+bool ControllerConfig_DecodeLayout(touch_config *c,const int *in,size_t count)
+{
+    if(!c || !in || count!=CONTROLLER_CONFIG_LAYOUT_VALUES) return false;
+    for(unsigned i=0;i<CONTROLLER_CONFIG_LAYOUT_VALUES;++i) if(in[i]<0) return false;
+    for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) if(in[3+i*5+4]>1) return false;
+    touch_config candidate=*c;
+    candidate.opacity=(unsigned)in[0];candidate.size=(unsigned)in[1];candidate.scale=(unsigned)in[2];
+    for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) {
+        unsigned j=3+i*5;touch_control_layout *v=&candidate.control[i];
+        v->x=(unsigned)in[j];v->y=(unsigned)in[j+1];v->scale=(unsigned)in[j+2];
+        v->opacity=(unsigned)in[j+3];v->enabled=in[j+4]!=0;
+    }
+    *c=candidate;return true;
+}
+
 /* Validate the complete candidate before changing live state. Setters perform
    legacy recovery by clamping, which is inappropriate for an edited session:
    malformed or stale UI results must leave all three settings untouched. */

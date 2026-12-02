@@ -5,6 +5,9 @@
 #include "touch_overlay.h"
 #include "controller_input.h"
 #include "controller_ui.h"
+#ifdef __ANDROID__
+#include "android_controller_config.h"
+#endif
 #include "touch_tracker.h"
 #include "ui_events.h"
 #include "engine/ID_IN.h"
@@ -72,6 +75,15 @@ void VirtualInput_DispatchUI(ui_state state,unsigned ui,unsigned weapon)
 }
 void VirtualInput_Pump(void)
 {
+#ifdef __ANDROID__
+    if(AndroidControllerConfig_Active()) {
+        Controller_SetGameplay(false);
+        CT_VirtualClear(0);CT_VirtualClear(1);CT_VirtualClearEdges();
+        (void)TouchOverlay_ConsumeUI(NULL);Controller_Pump();
+        (void)Controller_ConsumeUI(NULL);
+        return;
+    }
+#endif
     /* The native controller setup panel is a modal platform surface. Gameplay
        and menu input stay inert; gamepad UI pulses navigate the panel. */
     if(ControllerUI_Active()) {

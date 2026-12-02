@@ -4,6 +4,9 @@
    framebuffer and never changes the game's internal render resolution. */
 #include "controller_ui.h"
 #include "ui_events.h"
+#ifdef __ANDROID__
+#include "android_controller_config.h"
+#endif
 #include "engine/WL_CONTROLS.h"
 #include <SDL3/SDL.h>
 #include <math.h>
@@ -389,12 +392,24 @@ bool ControllerUI_ConsumeSaveRequest(void)
 { bool result=save_request;save_request=false;return result; }
 static void Connect(void)
 {
+#ifdef __ANDROID__
+    static const controller_setup_ops ops={Available,AndroidControllerConfig_Open};
+#else
     static const controller_setup_ops ops={Available,OpenPanel};
+#endif
     ControllerSetup_Connect(&ops);
 }
-void ControllerUI_Init(void) { Connect(); }
+void ControllerUI_Init(void) {
+#ifdef __ANDROID__
+    AndroidControllerConfig_Init();
+#endif
+    Connect();
+}
 void ControllerUI_Shutdown(void)
 {
+#ifdef __ANDROID__
+    AndroidControllerConfig_Shutdown();
+#endif
     if(active) ControllerUI_Close();
     ControllerSetup_Connect(NULL);
 }
