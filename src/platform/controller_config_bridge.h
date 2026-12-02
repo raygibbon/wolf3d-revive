@@ -9,6 +9,8 @@ typedef struct {
     touch_config gameplay;
     touch_config menu;
     ct_gamepad_config gamepad;
+    int profile_index;
+    char profile_name[CT_CONTROLLER_PROFILE_NAME];
     bool active;
 } controller_config_session;
 

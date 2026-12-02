@@ -137,3 +137,16 @@ the focused suite and Android debug build passed after that adjustment
 (`editor-exit-apk.log`). Physical-device and visual review remain NOT RUN.
 
 Next action: implement the remaining Workshop-specific layout, precision and controls, then cover transitions and touch picker isolation. Next focused command: `SDL_SDK="$PWD/../cart/vendor/SDL" LD_LIBRARY_PATH="$PWD/../cart/vendor/SDL/build" python3 -m unittest discover -s tests -p test_android.py -v`. Do not mark any milestone complete until its full acceptance evidence exists.
+
+RiftDeck interface continuation, 2 December: the configuration transaction now
+records the active profile and rejects a result if the active profile or its
+name has changed while the editor was open. The focused host suite passed 21
+tests (exit 0; `build/validation/controller-integration/profile-transaction.log`),
+including a profile-switch regression. This is preparatory work only: the
+RiftDeck Java editor and JNI adapter are not yet connected, and Workshop's
+independent layout, Android touchscreen workflow, comparison screenshots and
+final-state full regression remain NOT RUN. The previous APK predates this
+change. Branch: `feature/android-port`, base commit `101c991`; modified files:
+`src/platform/controller_config_bridge.c`, `src/platform/controller_config_bridge.h`,
+`tests/android_tests.c` and this report. Next: connect the Android editor and
+its staged result to the transaction, then rerun the focused command above.

@@ -1016,6 +1016,18 @@ static void ControllerSetup(const char *dir)
     profile=CT_ControllerProfileGet(2);
     CHECK(profile && !strcmp(profile->name,"Track Copy"));
 
+    /* A result returned after a profile change must never overwrite the
+       newly selected profile with the previous profile's snapshot. */
+    ControllerConfig_Begin(&edit);
+    CHECK(CT_ControllerProfileApply(1));
+    TouchConfig_Get(&unchanged);
+    unsigned selected_opacity=unchanged.opacity;
+    edit.gameplay.opacity=selected_opacity==100?95:selected_opacity+5;
+    CHECK(!ControllerConfig_Commit(&edit));
+    TouchConfig_Get(&unchanged);CHECK(unchanged.opacity==selected_opacity);
+    ControllerConfig_Cancel(&edit);
+    CHECK(CT_ControllerProfileApply(0));
+
     /* Capture keeps gameplay, menu and gamepad surfaces independent. */
     touch_config gameplay;TouchConfig_Defaults(&gameplay);TouchConfig_Get(&gameplay);
     gameplay.visibility=TOUCH_VISIBILITY_ALWAYS;gameplay.style=TOUCH_STYLE_MODERN;

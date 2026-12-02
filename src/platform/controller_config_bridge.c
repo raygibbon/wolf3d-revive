@@ -24,11 +24,19 @@ void ControllerConfig_Begin(controller_config_session *session)
     if(!session) return;
     memset(session,0,sizeof(*session));
     TouchConfig_Get(&session->gameplay);TouchConfig_GetMenu(&session->menu);
-    CT_GamepadGet(&session->gamepad);session->active=true;
+    CT_GamepadGet(&session->gamepad);
+    session->profile_index=CT_ControllerProfileActive();
+    const ct_controller_profile *profile=CT_ControllerProfileGet((unsigned)session->profile_index);
+    if(!profile) return;
+    memcpy(session->profile_name,profile->name,sizeof(session->profile_name));
+    session->active=true;
 }
 bool ControllerConfig_Commit(controller_config_session *session)
 {
-    if(!session || !session->active || !TouchValid(&session->gameplay) ||
+    if(!session || !session->active || session->profile_index!=CT_ControllerProfileActive()) return false;
+    const ct_controller_profile *profile=CT_ControllerProfileGet((unsigned)session->profile_index);
+    if(!profile || memcmp(profile->name,session->profile_name,sizeof(session->profile_name))!=0 ||
+       !TouchValid(&session->gameplay) ||
        !TouchValid(&session->menu) || !TouchConfig_LayoutValid(&session->gameplay) ||
        session->gamepad.deadzone>85 || session->gamepad.sensitivity<25 ||
        session->gamepad.sensitivity>300) return false;
