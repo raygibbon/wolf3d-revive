@@ -5,7 +5,7 @@ package com.gibbyte.wolf3drevive;
 /** Staged normalized control centers; the C settings remain authoritative. */
 final class TouchLayout {
     static final String[] NAMES = {"move", "fire", "use", "weapon", "menu", "strafe"};
-    static final String[] LABELS = {"MOVE", "FIRE", "USE", "WEAPON", "MENU", "STRAFE"};
+    static final String[] LABELS = {"MOVE / TURN", "FIRE", "USE", "WEAPON", "MENU", "STRAFE"};
     static final int META = 3 + NAMES.length * 5;
     final int[] x = new int[NAMES.length], y = new int[NAMES.length], scale = new int[NAMES.length], opacity = new int[NAMES.length];
     final boolean[] enabled = new boolean[NAMES.length];

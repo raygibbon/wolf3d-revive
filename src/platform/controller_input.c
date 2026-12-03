@@ -4,6 +4,7 @@
 #include "touch_overlay.h"
 #include "engine/WL_CONTROLS.h"
 #include <SDL3/SDL.h>
+#include <SDL3/SDL_atomic.h>
 #include <SDL3/SDL_gamepad.h>
 #include <math.h>
 #include <stdlib.h>
@@ -20,8 +21,13 @@ static bool previous_game[CT_PAD_GAME_ACTIONS],previous_menu[CT_PAD_MENU_ACTIONS
 static bool trigger_left,trigger_right,previous_back_alias;
 static bool initialized;
 static bool gameplay_enabled,gameplay_armed;
-static bool capture_active;
-static int capture_source;
+/* Capture state is written by the SDL event thread and polled from the Android
+   Java UI thread via JNI. Atomics make the mailbox race-free; generation rejects
+   stale results from a previous dialog. */
+static SDL_AtomicInt capture_active;
+static SDL_AtomicInt capture_source;
+static SDL_AtomicInt capture_generation;
+static SDL_AtomicInt capture_armed;
 
 void Controller_MapStick(float x,float y,float *move_x,float *move_y)
 {
@@ -85,7 +91,10 @@ static void Refresh(void)
             active_pad=pads[i].pad;active_id=pads[i].id;
         }
     if(!active_pad || old_pad!=active_pad || old_id!=active_id) {
-        gameplay_armed=false;capture_source=0;Controller_ClearTransientState();
+        gameplay_armed=false;
+        SDL_SetAtomicInt(&capture_source,0);
+        SDL_SetAtomicInt(&capture_armed,0);
+        Controller_ClearTransientState();
     }
     TouchOverlay_SetControllerCount(count);
     CT_GamepadSetConnected(count>0);
@@ -138,26 +147,80 @@ void Controller_Shutdown(void)
 }
 int Controller_GamepadButtonSource(unsigned button)
 { return button<SDL_GAMEPAD_BUTTON_COUNT?(int)button+1:0; }
-void Controller_CaptureStart(void) { capture_active=true;capture_source=0; }
-void Controller_CaptureStop(void) { capture_active=false;capture_source=0; }
-int Controller_CaptureSource(void) { return capture_source; }
+static bool CaptureNeutral(SDL_Gamepad *pad)
+{
+    if(!pad) return false;
+    for(int button=0;button<SDL_GAMEPAD_BUTTON_COUNT;++button)
+        if(SDL_GetGamepadButton(pad,(SDL_GamepadButton)button)) return false;
+    for(int axis=SDL_GAMEPAD_AXIS_LEFT_TRIGGER;axis<=SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;++axis)
+        if(SDL_GetGamepadAxis(pad,(SDL_GamepadAxis)axis)>8192) return false;
+    return true;
+}
+void Controller_CaptureStart(void)
+{
+    SDL_SetAtomicInt(&capture_source,0);
+    SDL_SetAtomicInt(&capture_armed,0);
+    SDL_AddAtomicInt(&capture_generation,1);
+    SDL_SetAtomicInt(&capture_active,1);
+}
+void Controller_CaptureStop(void)
+{
+    SDL_SetAtomicInt(&capture_active,0);
+    SDL_SetAtomicInt(&capture_armed,0);
+    SDL_SetAtomicInt(&capture_source,0);
+}
+int Controller_CaptureSource(void)
+{
+    if(!SDL_GetAtomicInt(&capture_active)) return 0;
+    return SDL_GetAtomicInt(&capture_source);
+}
 void Controller_HandleEvent(const void *opaque)
 {
     const SDL_Event *event=(const SDL_Event *)opaque;
     if(!event || !initialized) return;
     if(event->type==SDL_EVENT_GAMEPAD_ADDED) Add(event->gdevice.which);
     else if(event->type==SDL_EVENT_GAMEPAD_REMOVED) Remove(event->gdevice.which);
-    if(!capture_active || event->gdevice.which!=active_id) return;
+    if(!SDL_GetAtomicInt(&capture_active)) return;
+    if(!active_pad || event->gdevice.which!=active_id) return;
+    if(!SDL_GetAtomicInt(&capture_armed)) {
+        if(CaptureNeutral(active_pad)) {
+            SDL_SetAtomicInt(&capture_armed,1);
+        } else {
+            /* Ignore inputs held across capture start. Arm on a clean press if
+               the pad is otherwise neutral, or wait for full neutral. */
+            bool only_this=false;
+            if(event->type==SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+                only_this=true;
+                for(int b=0;b<SDL_GAMEPAD_BUTTON_COUNT;++b)
+                    if(b!=(int)event->gbutton.button && SDL_GetGamepadButton(active_pad,(SDL_GamepadButton)b)) only_this=false;
+                for(int a=SDL_GAMEPAD_AXIS_LEFT_TRIGGER;a<=SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;++a)
+                    if(SDL_GetGamepadAxis(active_pad,(SDL_GamepadAxis)a)>8192) only_this=false;
+            } else if(event->type==SDL_EVENT_GAMEPAD_AXIS_MOTION &&
+                      (event->gaxis.axis==SDL_GAMEPAD_AXIS_LEFT_TRIGGER ||
+                       event->gaxis.axis==SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) &&
+                      event->gaxis.value>8192) {
+                only_this=true;
+                for(int b=0;b<SDL_GAMEPAD_BUTTON_COUNT;++b)
+                    if(SDL_GetGamepadButton(active_pad,(SDL_GamepadButton)b)) only_this=false;
+                int other=event->gaxis.axis==SDL_GAMEPAD_AXIS_LEFT_TRIGGER?SDL_GAMEPAD_AXIS_RIGHT_TRIGGER:SDL_GAMEPAD_AXIS_LEFT_TRIGGER;
+                if(SDL_GetGamepadAxis(active_pad,(SDL_GamepadAxis)other)>8192) only_this=false;
+            }
+            if(!only_this) return;
+            SDL_SetAtomicInt(&capture_armed,1);
+        }
+    }
+    if(SDL_GetAtomicInt(&capture_source)) return;
     if(event->type==SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
         /* SDL semantic buttons are contiguous; trigger pseudo-sources occupy
            the two ids after the last button so Java and C share one table. */
-        capture_source=Controller_GamepadButtonSource((unsigned)event->gbutton.button);
+        int source=Controller_GamepadButtonSource((unsigned)event->gbutton.button);
+        if(source) SDL_SetAtomicInt(&capture_source,source);
     } else if(event->type==SDL_EVENT_GAMEPAD_AXIS_MOTION &&
               event->gaxis.axis==SDL_GAMEPAD_AXIS_LEFT_TRIGGER &&
-              event->gaxis.value>8192) capture_source=CT_PAD_SOURCE_LEFT_TRIGGER;
+              event->gaxis.value>8192) SDL_SetAtomicInt(&capture_source,CT_PAD_SOURCE_LEFT_TRIGGER);
     else if(event->type==SDL_EVENT_GAMEPAD_AXIS_MOTION &&
             event->gaxis.axis==SDL_GAMEPAD_AXIS_RIGHT_TRIGGER &&
-            event->gaxis.value>8192) capture_source=CT_PAD_SOURCE_RIGHT_TRIGGER;
+            event->gaxis.value>8192) SDL_SetAtomicInt(&capture_source,CT_PAD_SOURCE_RIGHT_TRIGGER);
 }
 unsigned Controller_Count(void) { return count; }
 unsigned Controller_ConsumeUI(unsigned *weapon)
@@ -177,6 +240,12 @@ static void EdgeAction(unsigned source,bool *previous,unsigned flag,bool allowed
 void Controller_Pump(void)
 {
     if(!initialized || !active_pad) return;
+    if(SDL_GetAtomicInt(&capture_active)) {
+        CT_VirtualClear(1);
+        if(!SDL_GetAtomicInt(&capture_armed) && CaptureNeutral(active_pad))
+            SDL_SetAtomicInt(&capture_armed,1);
+        return;
+    }
     ct_gamepad_config cfg;
     CT_GamepadGet(&cfg);
     ct_virtual_state state;

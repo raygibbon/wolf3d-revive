@@ -181,19 +181,38 @@ final class ControllerLayoutDialog {
         int[] gamepadDefaults=java.util.Arrays.copyOfRange(defaults,n*2,n*2+GamepadBindings.COUNT);
         Button gamepadButton=new Button(theme);gamepadButton.setText("Physical gamepad settings");
         gamepadButton.setOnClickListener(v->showGamepad(theme,gamepad,gamepadDefaults));panel.addView(gamepadButton);
+        final String[] gameplayLabels = TouchLayout.LABELS.clone();
+        final Runnable[] refreshLabels = {null};
         Spinner scheme = new Spinner(theme); scheme.setAdapter(new ArrayAdapter<>(theme,android.R.layout.simple_spinner_dropdown_item,new String[]{"Dual analogue: move/turn left, strafe right", "Swipe / classic"}));
         scheme.setSelection(layouts[0].aimScheme); panel.addView(scheme);
         final boolean[] touchSwap = { layouts[0].swapSticks };
         Button swap = new Button(theme);
-        Runnable refreshSwap = () -> swap.setText(touchSwap[0]
-            ? "Touch sticks: left strafes / right moves+turns (tap to swap)"
-            : "Touch sticks: left moves+turns / right strafes (tap to swap)");
+        Runnable refreshSwap = () -> {
+            boolean swapped=touchSwap[0];
+            swap.setText(swapped
+                ? "Touch sticks: left strafes / right moves+turns (tap to swap)"
+                : "Touch sticks: left moves+turns / right strafes (tap to swap)");
+            gameplayLabels[0]=swapped?"STRAFE":"MOVE / TURN";
+            gameplayLabels[5]=swapped?"MOVE / TURN":"STRAFE";
+            layouts[0].swapSticks=swapped; layouts[1].swapSticks=swapped;
+            if (refreshLabels[0]!=null) refreshLabels[0].run();
+            preview.invalidate();
+        };
         swap.setOnClickListener(v -> { touchSwap[0] = !touchSwap[0]; refreshSwap.run(); });
-        refreshSwap.run(); panel.addView(swap);
+        panel.addView(swap);
         SeekBar strafeDeadzone = settingSlider(theme, panel, "Strafe stick dead zone", 0, 85, layouts[0].strafeDeadzone);
         SeekBar strafeSensitivity = settingSlider(theme, panel, "Strafe stick sensitivity", 1, 300, layouts[0].strafeSensitivity);
         updateSliderLabel(strafeDeadzone, "Strafe stick dead zone", 0);
         updateSliderLabel(strafeSensitivity, "Strafe stick sensitivity", 1);
+        scheme.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            public void onItemSelected(android.widget.AdapterView<?> parent, android.view.View view, int index, long id) {
+                layouts[0].aimScheme=index; layouts[1].aimScheme=index;
+                preview.invalidate();
+                preview.post(() -> { if (!preview.validLayout()) Toast.makeText(theme, "Controls overlap in this scheme; adjust before saving.", Toast.LENGTH_SHORT).show(); });
+            }
+            public void onNothingSelected(android.widget.AdapterView<?> parent) { }
+        });
+        refreshSwap.run();
         panel.addView(preview);
         TextView selected = new TextView(theme); selected.setText("Tap a control to adjust it"); panel.addView(selected);
         SeekBar global = settingSlider(theme, panel, "Global opacity", 10, 100, layouts[context[0]].globalOpacity);
@@ -203,22 +222,31 @@ final class ControllerLayoutDialog {
         enabled.setEnabled(false); panel.addView(enabled);
         TextView catalogueLabel = new TextView(theme); catalogueLabel.setText("Control catalogue"); panel.addView(catalogueLabel);
         Spinner catalogue = new Spinner(theme);
-        catalogue.setAdapter(new ArrayAdapter<>(theme, android.R.layout.simple_spinner_dropdown_item, TouchLayout.LABELS));
+        catalogue.setAdapter(new ArrayAdapter<>(theme, android.R.layout.simple_spinner_dropdown_item, gameplayLabels));
         panel.addView(catalogue);
         preview.setPreviewOpacity(global.getProgress() + 10);
         preview.setPreviewSize(layouts[context[0]].globalSize);
+        refreshLabels[0] = () -> {
+            if (context[0] == 0) {
+                int sel = catalogue.getSelectedItemPosition();
+                catalogue.setAdapter(new ArrayAdapter<>(theme, android.R.layout.simple_spinner_dropdown_item, gameplayLabels));
+                if (sel >= 0 && sel < gameplayLabels.length) catalogue.setSelection(sel);
+                int ps = preview.selected();
+                if (ps >= 0 && ps < gameplayLabels.length) selected.setText(gameplayLabels[ps]);
+            }
+        };
         selector.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             public void onItemSelected(android.widget.AdapterView<?> parent, android.view.View view, int index, long id) {
                 layouts[context[0]].globalOpacity = global.getProgress() + 10;
                 context[0] = index; preview.setLayout(layouts[index], index == 1);
                 preview.setPreviewSize(layouts[index].globalSize); global.setProgress(layouts[index].globalOpacity - 10);
                 preview.setPreviewOpacity(layouts[index].globalOpacity);
-                catalogue.setAdapter(new ArrayAdapter<>(theme, android.R.layout.simple_spinner_dropdown_item, index == 0 ? TouchLayout.LABELS : new String[]{"D-PAD", "CONFIRM", "BACK"}));
+                catalogue.setAdapter(new ArrayAdapter<>(theme, android.R.layout.simple_spinner_dropdown_item, index == 0 ? gameplayLabels : new String[]{"D-PAD", "CONFIRM", "BACK"}));
                 selected.setText("Tap a control to adjust it"); enabled.setEnabled(false);
             }
             public void onNothingSelected(android.widget.AdapterView<?> parent) { }
         });
-        preview.setSelectionListener(index -> { selected.setText((context[0] == 0 ? TouchLayout.LABELS : new String[]{"D-PAD", "CONFIRM", "BACK"})[index]); scale.setProgress(layouts[context[0]].scale[index] - 50); opacity.setProgress(layouts[context[0]].opacity[index] - 5); enabled.setEnabled(true); enabled.setChecked(layouts[context[0]].enabled[index]); if (catalogue.getSelectedItemPosition() != index) catalogue.setSelection(index); });
+        preview.setSelectionListener(index -> { String[] labels = context[0] == 0 ? gameplayLabels : new String[]{"D-PAD", "CONFIRM", "BACK"}; selected.setText(labels[index]); scale.setProgress(layouts[context[0]].scale[index] - 50); opacity.setProgress(layouts[context[0]].opacity[index] - 5); enabled.setEnabled(true); enabled.setChecked(layouts[context[0]].enabled[index]); if (catalogue.getSelectedItemPosition() != index) catalogue.setSelection(index); });
         catalogue.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             public void onItemSelected(android.widget.AdapterView<?> parent, android.view.View view, int index, long id) { if (preview.selected() != index) preview.select(index); }
             public void onNothingSelected(android.widget.AdapterView<?> parent) { }

@@ -241,7 +241,7 @@ void CT_VirtualSet(unsigned source,const ct_virtual_state *state)
     if(rate>2.0f) rate=2.0f; else if(rate< -2.0f) rate= -2.0f;
     virtual_state[source].turn_rate=rate;
     if(rate==0.0f) turn_rate_remainder[source]=0.0;
-    if(!(virtual_state[source].deadzone>=0.0f && virtual_state[source].deadzone<0.95f))
+    if(!(virtual_state[source].deadzone>=0.0f) || virtual_state[source].deadzone>=0.95f)
         virtual_state[source].deadzone=CT_VDEADZONE;
 }
 void CT_VirtualClear(unsigned source)
@@ -257,16 +257,18 @@ void CT_VirtualClearEdges(void)
 }
 static bool AnalogVector(const ct_virtual_state *state,float *x,float *y)
 {
-    if(!(state->deadzone>0.0f && state->deadzone<0.95f)) return false;
+    float deadzone=state->deadzone;
+    if(!(deadzone>=0.0f) || deadzone>=0.95f) deadzone=CT_VDEADZONE;
     float ax=state->move_x,ay=state->move_y;
     if(ax>1.0f) ax=1.0f; else if(ax< -1.0f) ax= -1.0f;
     if(ay>1.0f) ay=1.0f; else if(ay< -1.0f) ay= -1.0f;
     float length=sqrtf(ax*ax+ay*ay);
-    if(length<=state->deadzone) return false;
+    if(length<=0.0f) return false;
+    if(deadzone>0.0f && length<=deadzone) return false;
     /* Rescale the live range so crossing the dead zone starts at zero and a
        full-deflection stick still reaches the original maximum speed. This
        also bounds diagonal magnitude to one. */
-    float scale=(length-state->deadzone)/((1.0f-state->deadzone)*length);
+    float scale=deadzone>0.0f?(length-deadzone)/((1.0f-deadzone)*length):1.0f;
     float sx=ax*scale,sy=ay*scale;
     /* The rescale can exceed one on a diagonal; clamp again so no source or
        combination can move faster than the original full-speed translation. */

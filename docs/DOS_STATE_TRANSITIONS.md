@@ -550,7 +550,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Original disk window and alternating disk pictures.
 - **Sound/music:** Menu effects; loading restores level music.
 - **Input/state:** Confirmation answer release; validation errors preserve active game.
-- **Revive:** [HandleSaveMenu](../src/engine/WL_SAVE_MENU.c#L84)
+- **Revive:** [HandleSaveMenu](../src/engine/WL_SAVE_MENU.c#L109)
 - **Regression evidence:** [save](#save), [interface](#interface), [dos-pixels](#dos-pixels). Open findings: storage, presentation.
 
 #### load-work: load → disk
@@ -563,7 +563,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Original disk window and alternating disk pictures.
 - **Sound/music:** Menu effects; loading restores level music.
 - **Input/state:** Confirmation answer release; validation errors preserve active game.
-- **Revive:** [HandleSaveMenu](../src/engine/WL_SAVE_MENU.c#L84)
+- **Revive:** [HandleSaveMenu](../src/engine/WL_SAVE_MENU.c#L109)
 - **Regression evidence:** [save](#save), [interface](#interface), [dos-pixels](#dos-pixels). Open findings: storage, presentation.
 
 #### ordinary-load-setup: disk → setup
@@ -1531,7 +1531,7 @@ Close with: Measure representative enabled-DOS tracks/effects against a document
 - **Artwork/layout:** Native readable error in save panel.
 - **Sound/music:** Menu effects; loading restores level music.
 - **Input/state:** Keep prior slot and active game; retry/cancel supported.
-- **Revive:** [HandleSaveMenu](../src/engine/WL_SAVE_MENU.c#L84)
+- **Revive:** [HandleSaveMenu](../src/engine/WL_SAVE_MENU.c#L109)
 - **Regression evidence:** [save](#save). Open findings: storage.
 
 ### Quit

@@ -323,9 +323,12 @@ static void Virtual(void)
     state.move_y= -1.0f;state.move_x= -1.0f;
     CT_VirtualSet(1,&state);CT_VirtualMove(&move);CHECK(move.forward<0.0f && move.strafe<0.0f);
     CT_VirtualClear(0);CT_VirtualClear(1);CT_Clear();
-    /* A zero deadzone means an inactive source even with a non-zero axis. */
-    memset(&state,0,sizeof(state));state.move_y=1.0f;
-    CT_VirtualSet(0,&state);CT_VirtualMove(&move);CHECK(move.forward==0.0f);CT_VirtualClear(0);
+    /* A zero deadzone means no dead zone (F02): even a small axis produces
+       proportional movement, while a full axis reaches the original maximum. */
+    memset(&state,0,sizeof(state));state.deadzone=0.0f;state.move_y=0.25f;
+    CT_VirtualSet(0,&state);CT_VirtualMove(&move);CHECK(move.forward>0.24f && move.forward<0.26f);CT_VirtualClear(0);
+    memset(&state,0,sizeof(state));state.deadzone=0.0f;state.move_y=1.0f;
+    CT_VirtualSet(0,&state);CT_VirtualMove(&move);CHECK(move.forward>0.99f);CT_VirtualClear(0);
     /* Virtual Fire and Use generate one engine make edge per press. Holding
        a level and calling Set repeatedly never fires again until release. */
     CT_Clear();memset(&state,0,sizeof(state));state.deadzone=0.3f;state.buttons=CT_VUSE|CT_VFIRE;
@@ -1035,6 +1038,31 @@ static void Controller(void)
     CHECK(SDL_SetJoystickVirtualButton(stick,SDL_GAMEPAD_BUTTON_DPAD_UP,false));
     SDL_UpdateJoysticks();while(SDL_PollEvent(&captured)) Controller_HandleEvent(&captured);
     Controller_CaptureStop();CHECK(Controller_CaptureSource()==0);
+    /* F01: held-at-open input must not be assigned; a clean press after
+       release is captured. Disconnect clears capture state. */
+    CHECK(SDL_SetJoystickVirtualButton(stick,SDL_GAMEPAD_BUTTON_SOUTH,true));
+    SDL_UpdateJoysticks();while(SDL_PollEvent(&captured)) Controller_HandleEvent(&captured);
+    Controller_CaptureStart();CHECK(Controller_CaptureSource()==0);
+    SDL_UpdateJoysticks();while(SDL_PollEvent(&captured)) Controller_HandleEvent(&captured);
+    CHECK(Controller_CaptureSource()==0);
+    CHECK(SDL_SetJoystickVirtualButton(stick,SDL_GAMEPAD_BUTTON_SOUTH,false));
+    SDL_UpdateJoysticks();while(SDL_PollEvent(&captured)) Controller_HandleEvent(&captured);
+    CHECK(Controller_CaptureSource()==0);
+    CHECK(SDL_SetJoystickVirtualButton(stick,SDL_GAMEPAD_BUTTON_SOUTH,true));
+    SDL_UpdateJoysticks();while(SDL_PollEvent(&captured)) Controller_HandleEvent(&captured);
+    CHECK(Controller_CaptureSource()==1);
+    CHECK(SDL_SetJoystickVirtualButton(stick,SDL_GAMEPAD_BUTTON_SOUTH,false));
+    SDL_UpdateJoysticks();while(SDL_PollEvent(&captured)) Controller_HandleEvent(&captured);
+    Controller_CaptureStop();CHECK(Controller_CaptureSource()==0);
+    Controller_CaptureStart();
+    SDL_CloseJoystick(stick);SDL_DetachVirtualJoystick(id);
+    while(SDL_PollEvent(&captured)) Controller_HandleEvent(&captured);
+    CHECK(Controller_CaptureSource()==0);
+    Controller_CaptureStop();
+    id=SDL_AttachVirtualJoystick(&desc);CHECK(id!=0);
+    stick=SDL_OpenJoystick(id);CHECK(stick);
+    SDL_UpdateJoysticks();while(SDL_PollEvent(&captured)) Controller_HandleEvent(&captured);
+    CHECK(Controller_Count()==1);
     CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,32767));
     CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_LEFTY,-25000));
     SDL_UpdateJoysticks();Controller_SetGameplay(false);Controller_Pump();

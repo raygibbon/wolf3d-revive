@@ -8,6 +8,12 @@
 #include "ID_IN.h"
 #include "ID_CA.h"
 #include "ID_SD.h"
+#if defined(__has_include)
+#  if __has_include(<SDL3/SDL.h>)
+#    include <SDL3/SDL.h>
+#    define WL_SAVE_HAS_SDL_TEXTINPUT 1
+#  endif
+#endif
 #include <stdio.h>
 #include <string.h>
 static save_info entries[SAVE_SLOTS];
@@ -20,6 +26,21 @@ bool SaveMenuConfirmingOverwrite(void) { return phase==OVERWRITE; }
 static char name[SAVE_DESCRIPTION];
 static uint64_t work_at;
 static bool work_done;
+#ifdef WL_SAVE_HAS_SDL_TEXTINPUT
+static SDL_Window *text_window;
+static void StopSaveTextInput(void)
+{
+    if(text_window) { (void)SDL_StopTextInput(text_window); text_window=NULL; }
+}
+static void StartSaveTextInput(void)
+{
+    text_window=SDL_GetKeyboardFocus();
+    if(text_window) (void)SDL_StartTextInput(text_window);
+}
+#else
+static void StopSaveTextInput(void) {}
+static void StartSaveTextInput(void) {}
+#endif
 static bool DrawSlots(void)
 {
     ClearMScreen();DrawStripes(10);
@@ -50,6 +71,7 @@ static bool DrawSlots(void)
 }
 bool BeginSaveMenu(bool save)
 {
+    StopSaveTextInput();
     saving=save;phase=PICK_SLOT;
     for(unsigned i=0;i<SAVE_SLOTS;++i) Save_ReadInfo(i,&entries[i]);
     return DrawSlots();
@@ -58,10 +80,13 @@ static bool BeginName(void)
 {
     phase=EDIT_NAME;
     (void)snprintf(name,sizeof(name),"%s",entries[selected].status==SAVE_VALID?entries[selected].description:"");
-    IN_ClearKeysDown();return DrawSlots();
+    IN_ClearKeysDown();
+    StartSaveTextInput();
+    return DrawSlots();
 }
 static bool Error(const char *text)
 {
+    StopSaveTextInput();
     phase=SLOT_ERROR;IN_ClearKeysDown();fontnumber=1;
     /* Measure the original proportional font, rather than guessing a character
        count: wide letters can otherwise push the dialog off the screen. */
@@ -102,7 +127,7 @@ int HandleSaveMenu(uint64_t ticks)
         return 0;
     }
     if(phase==EDIT_NAME) {
-        if(IN_ConsumePress(sc_Escape)) { phase=PICK_SLOT;IN_ClearKeysDown();return DrawSlots()?0:-3; }
+        if(IN_ConsumePress(sc_Escape)) { StopSaveTextInput();phase=PICK_SLOT;IN_ClearKeysDown();return DrawSlots()?0:-3; }
         bool redraw=false;
         if(IN_ConsumePress(0x0e) && *name) { name[strlen(name)-1]=0;redraw=true; }
         char ch;
@@ -115,12 +140,13 @@ int HandleSaveMenu(uint64_t ticks)
         }
         if(IN_ConsumePress(sc_Enter)) {
             if(!*name) (void)snprintf(name,sizeof(name),"E%d Floor %d",gamestate.episode+1,gamestate.mapon+1);
+            StopSaveTextInput();
             phase=SLOT_WORK;work_at=ticks+1;work_done=false;IN_ClearKeysDown();
             (void)SD_PlaySound(SHOOTSND,0,0);return DrawSaveActivity(true,false)?0:-3;
         }
         return !redraw || DrawSlots()?0:-3;
     }
-    if(IN_ConsumePress(sc_Escape)) { (void)SD_PlaySound(ESCPRESSEDSND,0,0);return -1; }
+    if(IN_ConsumePress(sc_Escape)) { StopSaveTextInput();(void)SD_PlaySound(ESCPRESSEDSND,0,0);return -1; }
     int direction=MenuNavigation();bool up=direction<0,down=direction>0;
     if(up || down) { selected=(selected+(up?SAVE_SLOTS-1U:1U))%SAVE_SLOTS;(void)SD_PlaySound(MOVEGUN1SND,0,0);if(!DrawSlots()) return -3; }
     if(IN_ConsumePress(sc_Enter) || IN_ConsumePress(sc_Space)) {

@@ -480,14 +480,14 @@ static void UpdateMenuNavigation(void)
 }
 /* Radial dead-zone and live-range rescale shared by both touch sticks. The
    centre starts at zero and full deflection reaches the original maximum
-   without a digital step. A disabled (zero) dead zone means no live input,
-   matching the virtual input contract. */
+   without a digital step. Zero dead zone means no dead zone. */
 static bool StickVector(float x,float y,float deadzone,float *out_x,float *out_y)
 {
-    if(!(deadzone>0.0f && deadzone<0.95f)) return false;
+    if(!(deadzone>=0.0f) || deadzone>=0.95f) deadzone=0.0f;
     float length=sqrtf(x*x+y*y);
-    if(length<=deadzone) return false;
-    float scale=(length-deadzone)/((1.0f-deadzone)*length);
+    if(length<=0.0f) return false;
+    if(deadzone>0.0f && length<=deadzone) return false;
+    float scale=deadzone>0.0f?(length-deadzone)/((1.0f-deadzone)*length):1.0f;
     float sx=x*scale,sy=y*scale;
     float live=sqrtf(sx*sx+sy*sy);
     if(live>1.0f) { sx/=live;sy/=live; }
