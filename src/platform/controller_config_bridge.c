@@ -33,6 +33,9 @@ void ControllerConfig_EncodeLayout(const touch_config *c,int *out)
     if(!c || !out) return;
     out[0]=(int)c->opacity;out[1]=(int)c->size;out[2]=(int)c->scale;
     out[3+TOUCH_LAYOUT_COUNT*5]=(int)c->aim_scheme;
+    out[4+TOUCH_LAYOUT_COUNT*5]=(int)c->strafe_deadzone;
+    out[5+TOUCH_LAYOUT_COUNT*5]=(int)c->strafe_sensitivity;
+    out[6+TOUCH_LAYOUT_COUNT*5]=c->swap_sticks?1:0;
     for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) {
         unsigned j=3+i*5;const touch_control_layout *v=&c->control[i];
         out[j]=(int)v->x;out[j+1]=(int)v->y;out[j+2]=(int)v->scale;
@@ -45,8 +48,13 @@ bool ControllerConfig_DecodeLayout(touch_config *c,const int *in,size_t count)
     for(unsigned i=0;i<CONTROLLER_CONFIG_LAYOUT_VALUES;++i) if(in[i]<0) return false;
     for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) if(in[3+i*5+4]>1) return false;
     if(in[3+TOUCH_LAYOUT_COUNT*5]>1) return false;
+    if(in[4+TOUCH_LAYOUT_COUNT*5]>85 || in[5+TOUCH_LAYOUT_COUNT*5]<1 ||
+       in[5+TOUCH_LAYOUT_COUNT*5]>300 || in[6+TOUCH_LAYOUT_COUNT*5]>1) return false;
     touch_config candidate=*c;
     candidate.aim_scheme=(unsigned)in[3+TOUCH_LAYOUT_COUNT*5];
+    candidate.strafe_deadzone=(unsigned)in[4+TOUCH_LAYOUT_COUNT*5];
+    candidate.strafe_sensitivity=(unsigned)in[5+TOUCH_LAYOUT_COUNT*5];
+    candidate.swap_sticks=in[6+TOUCH_LAYOUT_COUNT*5]!=0;
     candidate.opacity=(unsigned)in[0];candidate.size=(unsigned)in[1];candidate.scale=(unsigned)in[2];
     for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) {
         unsigned j=3+i*5;touch_control_layout *v=&candidate.control[i];
@@ -66,7 +74,9 @@ static bool TouchValid(const touch_config *c)
        c->deadzone>85 || c->sensitivity<1 || c->sensitivity>40 ||
        c->scale<50 || c->scale>160 || c->move_sensitivity<1 || c->move_sensitivity>300 ||
        c->turn_sensitivity<1 || c->turn_sensitivity>300 || c->aim_sensitivity<1 ||
-       c->aim_sensitivity>300 || c->aim_start>90 || c->aim_side>1 || c->run_mode>2 || c->aim_scheme>1) return false;
+       c->aim_sensitivity>300 || c->strafe_deadzone>85 ||
+       c->strafe_sensitivity<1 || c->strafe_sensitivity>300 ||
+       c->aim_start>90 || c->aim_side>1 || c->run_mode>2 || c->aim_scheme>1) return false;
     for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) {
         const touch_control_layout *v=&c->control[i];
         if(v->x>1000 || v->y>1000 || v->scale<50 || v->scale>160 || v->opacity>100) return false;
@@ -92,6 +102,7 @@ bool ControllerConfig_Commit(controller_config_session *session)
     if(!profile || memcmp(profile->name,session->profile_name,sizeof(session->profile_name))!=0 ||
        !TouchValid(&session->gameplay) ||
        !TouchValid(&session->menu) || !TouchConfig_LayoutValid(&session->gameplay) ||
+       !TouchConfig_LayoutValidMenu(&session->menu) ||
        session->gamepad.deadzone>85 || session->gamepad.sensitivity<25 ||
        session->gamepad.sensitivity>300) return false;
     (void)TouchConfig_Set(&session->gameplay);

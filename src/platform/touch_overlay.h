@@ -34,7 +34,10 @@ int TouchOverlay_Context(void);
    Swipe-to-turn is an intentional gesture surface, never a visible control. */
 enum {
     W3R_TOUCH_MOVE=1,W3R_TOUCH_FIRE,W3R_TOUCH_USE,
-    W3R_TOUCH_WEAPON,W3R_TOUCH_MENU,W3R_TOUCH_CAMERA
+    W3R_TOUCH_WEAPON,W3R_TOUCH_MENU,W3R_TOUCH_CAMERA,
+    /* The second dual-stick control is a strafe stick; CAMERA is the stable
+       legacy id retained for existing callers and configuration. */
+    W3R_TOUCH_STRAFE=W3R_TOUCH_CAMERA
 };
 
 void TouchOverlay_SetLayout(int window_w,int window_h,int safe_x,int safe_y,int safe_w,int safe_h);
@@ -56,10 +59,15 @@ bool TouchOverlay_ControlBounds(int role,float *x,float *y,float *radius);
 /* Validates a complete explicit layout snapshot against current safe-area
    geometry. Hidden or unavailable controls never own a touch region. */
 bool TouchOverlay_LayoutValid(const touch_config *config);
-/* Applies movement/fire/use to the shared virtual input state. In Classic
-   style the stick publishes a held analogue turn rate; in Modern style it
-   publishes strafe and only free-surface swipes publish relative turns. Menus
-   consume the same joystick as navigation and emit no gameplay actions. */
+/* Menu layouts reuse the first three control positions for D-pad/confirm/back;
+   they are validated independently of the gameplay layout. */
+bool TouchOverlay_LayoutValidMenu(const touch_config *config);
+/* Applies movement/fire/use to the shared virtual input state. Dual analogue
+   uses the left stick for movement and turning and the right stick for strafe
+   (exchanged when swap_sticks is set). Classic style uses one stick for
+   movement and a held analogue turn rate; Modern style keeps free-surface
+   swipes as the only relative-turn source. Menus consume the same joystick as
+   navigation and emit no gameplay actions. */
 void TouchOverlay_Pump(void);
 /* One-shot UI edges: menu/back/confirm/dpad/weapon cycle via W3R_UI_*. */
 unsigned TouchOverlay_ConsumeUI(unsigned *weapon);

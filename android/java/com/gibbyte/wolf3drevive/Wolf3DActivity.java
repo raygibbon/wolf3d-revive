@@ -87,6 +87,9 @@ public class Wolf3DActivity extends SDLActivity {
     public static native void nativeOnGameDataTree(int requestCode, int resultCode,
                                                    String treeUri, String error);
     private static native void nativeOnControllerLayout(int token, int[] values);
+    static native void nativeControllerCaptureStart();
+    static native int nativeControllerCaptureSource();
+    static native void nativeControllerCaptureStop();
 
     /** SDL thread supplies a detached snapshot; Android owns this dialog. */
     public void showControllerLayout(final int token, final int[] values, final int[] defaults) {

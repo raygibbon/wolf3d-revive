@@ -134,7 +134,7 @@ static int HandleTouch(void)
 }
 static bool DrawEdit(void)
 {
-    static const char *const control_names[]={"Move","Fire","Interact","Weapon","Pause","Camera"};
+    static const char *const control_names[]={"Move","Fire","Interact","Weapon","Pause","Strafe"};
     static const char *const labels[]={"Control","Size","Opacity preview","Handedness",
         "Move left","Move right","Move up","Move down","Save","Cancel"};
     ClearMScreen();DrawStripes(10);DrawWindow(20,50,280,124,BKGDCOLOR);

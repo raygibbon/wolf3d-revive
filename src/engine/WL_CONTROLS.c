@@ -22,6 +22,7 @@ static bool virtual_pressed[CT_ACTIONS];
 static int virtual_weapon_cycle;
 static double turn_rate_remainder[2];
 static bool (*layout_validator)(const touch_config *);
+static bool (*menu_layout_validator)(const touch_config *);
 /* Safe-area thousandths: the same layout survived rotation, display modes and
    APK updates. A zero control scale is the legacy/default sentinel. */
 static const touch_control_layout default_layout[TOUCH_LAYOUT_COUNT]={
@@ -30,13 +31,13 @@ static const touch_control_layout default_layout[TOUCH_LAYOUT_COUNT]={
 };
 static touch_config touch_settings={
     TOUCH_VISIBILITY_AUTOMATIC,TOUCH_STYLE_CLASSIC,25,100,15,10,false,100,
-    100,100,100,45,0,0,false,0,
+    100,100,100,15,100,45,0,0,false,0,false,
     {{150,640,100,100,true},{890,850,100,100,true},{680,880,100,100,true},
      {400,910,100,100,true},{940,80,100,100,true},{650,640,100,100,true}}
 };
 static touch_config menu_settings={
     TOUCH_VISIBILITY_ALWAYS,TOUCH_STYLE_CLASSIC,35,100,15,10,false,100,
-    100,100,100,45,0,0,false,0,
+    100,100,100,15,100,45,0,0,false,0,false,
     {{120,500,100,100,true},{880,500,100,100,true},{500,880,100,100,true},
      {120,880,100,100,true},{940,80,100,100,true},{650,640,100,100,true}}
 };
@@ -58,8 +59,12 @@ unsigned TouchConfig_CycleStyle(unsigned style,int direction)
 }
 void TouchConfig_ConnectLayoutValidator(bool (*validator)(const touch_config *))
 { layout_validator=validator; }
+void TouchConfig_ConnectMenuLayoutValidator(bool (*validator)(const touch_config *))
+{ menu_layout_validator=validator; }
 bool TouchConfig_LayoutValid(const touch_config *config)
 { return layout_validator?layout_validator(config):true; }
+bool TouchConfig_LayoutValidMenu(const touch_config *config)
+{ return menu_layout_validator?menu_layout_validator(config):true; }
 unsigned TouchConfig_CycleVisibility(unsigned visibility,int direction)
 {
     if(visibility>2) visibility=0;
@@ -73,7 +78,9 @@ void TouchConfig_Defaults(touch_config *out)
     out->visibility=TOUCH_VISIBILITY_AUTOMATIC;out->style=TOUCH_STYLE_CLASSIC;
     out->opacity=25;out->size=100;out->deadzone=15;out->sensitivity=10;out->scale=100;
     out->move_sensitivity=100;out->turn_sensitivity=100;out->aim_sensitivity=100;
+    out->strafe_deadzone=15;out->strafe_sensitivity=100;
     out->aim_start=45;out->aim_side=0;out->run_mode=0;out->floating=false;
+    out->aim_scheme=0;out->swap_sticks=false;
     memcpy(out->control,default_layout,sizeof(default_layout));
 }
 void TouchConfig_Get(touch_config *out) { if(out) *out=touch_settings; }
@@ -96,6 +103,9 @@ bool TouchConfig_Set(const touch_config *in)
     if(touch_settings.turn_sensitivity>300) touch_settings.turn_sensitivity=300;
     if(touch_settings.aim_sensitivity<1) touch_settings.aim_sensitivity=1;
     if(touch_settings.aim_sensitivity>300) touch_settings.aim_sensitivity=300;
+    if(touch_settings.strafe_deadzone>85) touch_settings.strafe_deadzone=85;
+    if(touch_settings.strafe_sensitivity<1) touch_settings.strafe_sensitivity=1;
+    if(touch_settings.strafe_sensitivity>300) touch_settings.strafe_sensitivity=300;
     if(touch_settings.aim_start>90) touch_settings.aim_start=90;
     if(touch_settings.aim_side>1) touch_settings.aim_side=0;
     if(touch_settings.run_mode>2) touch_settings.run_mode=0;
@@ -142,9 +152,13 @@ bool TouchConfig_SetMenu(const touch_config *in)
     if(menu_settings.turn_sensitivity>300) menu_settings.turn_sensitivity=300;
     if(menu_settings.aim_sensitivity<1) menu_settings.aim_sensitivity=1;
     if(menu_settings.aim_sensitivity>300) menu_settings.aim_sensitivity=300;
+    if(menu_settings.strafe_deadzone>85) menu_settings.strafe_deadzone=85;
+    if(menu_settings.strafe_sensitivity<1) menu_settings.strafe_sensitivity=1;
+    if(menu_settings.strafe_sensitivity>300) menu_settings.strafe_sensitivity=300;
     if(menu_settings.aim_start>90) menu_settings.aim_start=90;
     if(menu_settings.aim_side>1) menu_settings.aim_side=0;
     if(menu_settings.run_mode>2) menu_settings.run_mode=0;
+    if(menu_settings.aim_scheme>1) menu_settings.aim_scheme=0;
     for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) {
         touch_control_layout *c=&menu_settings.control[i];
         if(!c->scale) { *c=default_layout[i];continue; }
@@ -152,6 +166,11 @@ bool TouchConfig_SetMenu(const touch_config *in)
         if(c->opacity>100U) c->opacity=100U;
         if(c->x>1000U) c->x=1000U;
         if(c->y>1000U) c->y=1000U;
+    }
+    if(menu_layout_validator && !menu_layout_validator(&menu_settings)) {
+        menu_settings.scale=100;
+        memcpy(menu_settings.control,default_layout,sizeof(default_layout));
+        if(!menu_layout_validator(&menu_settings)) menu_settings.size=100;
     }
     return true;
 }

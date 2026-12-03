@@ -20,6 +20,8 @@ static bool previous_game[CT_PAD_GAME_ACTIONS],previous_menu[CT_PAD_MENU_ACTIONS
 static bool trigger_left,trigger_right,previous_back_alias;
 static bool initialized;
 static bool gameplay_enabled,gameplay_armed;
+static bool capture_active;
+static int capture_source;
 
 void Controller_MapStick(float x,float y,float *move_x,float *move_y)
 {
@@ -83,7 +85,7 @@ static void Refresh(void)
             active_pad=pads[i].pad;active_id=pads[i].id;
         }
     if(!active_pad || old_pad!=active_pad || old_id!=active_id) {
-        gameplay_armed=false;Controller_ClearTransientState();
+        gameplay_armed=false;capture_source=0;Controller_ClearTransientState();
     }
     TouchOverlay_SetControllerCount(count);
     CT_GamepadSetConnected(count>0);
@@ -134,12 +136,28 @@ void Controller_Shutdown(void)
     initialized=false;
     gameplay_enabled=false;gameplay_armed=false;
 }
+int Controller_GamepadButtonSource(unsigned button)
+{ return button<SDL_GAMEPAD_BUTTON_COUNT?(int)button+1:0; }
+void Controller_CaptureStart(void) { capture_active=true;capture_source=0; }
+void Controller_CaptureStop(void) { capture_active=false;capture_source=0; }
+int Controller_CaptureSource(void) { return capture_source; }
 void Controller_HandleEvent(const void *opaque)
 {
     const SDL_Event *event=(const SDL_Event *)opaque;
     if(!event || !initialized) return;
     if(event->type==SDL_EVENT_GAMEPAD_ADDED) Add(event->gdevice.which);
     else if(event->type==SDL_EVENT_GAMEPAD_REMOVED) Remove(event->gdevice.which);
+    if(!capture_active || event->gdevice.which!=active_id) return;
+    if(event->type==SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        /* SDL semantic buttons are contiguous; trigger pseudo-sources occupy
+           the two ids after the last button so Java and C share one table. */
+        capture_source=Controller_GamepadButtonSource((unsigned)event->gbutton.button);
+    } else if(event->type==SDL_EVENT_GAMEPAD_AXIS_MOTION &&
+              event->gaxis.axis==SDL_GAMEPAD_AXIS_LEFT_TRIGGER &&
+              event->gaxis.value>8192) capture_source=CT_PAD_SOURCE_LEFT_TRIGGER;
+    else if(event->type==SDL_EVENT_GAMEPAD_AXIS_MOTION &&
+            event->gaxis.axis==SDL_GAMEPAD_AXIS_RIGHT_TRIGGER &&
+            event->gaxis.value>8192) capture_source=CT_PAD_SOURCE_RIGHT_TRIGGER;
 }
 unsigned Controller_Count(void) { return count; }
 unsigned Controller_ConsumeUI(unsigned *weapon)
@@ -176,9 +194,16 @@ void Controller_Pump(void)
     state.deadzone=(float)cfg.deadzone/100.0f;
     if(state.deadzone==0.0f) state.deadzone=0.000001f;
     if(!(state.deadzone>0.0f && state.deadzone<0.95f)) state.deadzone=CT_VDEADZONE;
-    float lx=(float)SDL_GetGamepadAxis(active_pad,cfg.swap_sticks?SDL_GAMEPAD_AXIS_RIGHTX:SDL_GAMEPAD_AXIS_LEFTX)/32767.0f;
-    float ly=(float)SDL_GetGamepadAxis(active_pad,cfg.swap_sticks?SDL_GAMEPAD_AXIS_RIGHTY:SDL_GAMEPAD_AXIS_LEFTY)/32767.0f;
-    Controller_MapStick(lx*(float)cfg.move_sensitivity/100.f,-ly*(float)cfg.move_sensitivity/100.f,&state.move_x,&state.move_y);
+    /* Forward/back always stays on the left stick. The swap exchanges only
+       the strafe and turn axes, so the player can choose left-turn/right-strafe
+       (matching the default touch layout) without losing left-stick movement. */
+    float lx=(float)SDL_GetGamepadAxis(active_pad,SDL_GAMEPAD_AXIS_LEFTX)/32767.0f;
+    float ly=(float)SDL_GetGamepadAxis(active_pad,SDL_GAMEPAD_AXIS_LEFTY)/32767.0f;
+    float rx=(float)SDL_GetGamepadAxis(active_pad,SDL_GAMEPAD_AXIS_RIGHTX)/32767.0f;
+    float strafe_axis=cfg.swap_sticks?rx:lx;
+    float turn_axis=cfg.swap_sticks?lx:rx;
+    Controller_MapStick(strafe_axis*(float)cfg.move_sensitivity/100.f,
+                        -ly*(float)cfg.move_sensitivity/100.f,&state.move_x,&state.move_y);
     float left_trigger=(float)SDL_GetGamepadAxis(active_pad,SDL_GAMEPAD_AXIS_LEFT_TRIGGER)/32767.0f;
     float right_trigger=(float)SDL_GetGamepadAxis(active_pad,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)/32767.0f;
     if(trigger_left ? left_trigger<=(float)cfg.trigger_release/100.f : left_trigger>(float)cfg.trigger_press/100.f) trigger_left=!trigger_left;
@@ -188,9 +213,8 @@ void Controller_Pump(void)
         if(SourceDown(cfg.game_binding[i])) state.buttons|=bits[i];
     unsigned turn_sensitivity=cfg.sensitivity/10U;
     if(!turn_sensitivity) turn_sensitivity=1U;
-    state.turn=Controller_MapTurn((float)SDL_GetGamepadAxis(active_pad,cfg.swap_sticks?SDL_GAMEPAD_AXIS_LEFTX:SDL_GAMEPAD_AXIS_RIGHTX)/32767.0f,
-                                   turn_sensitivity,cfg.invert,
-                                   (float)cfg.right_deadzone/100.0f);
+    state.turn=Controller_MapTurn(turn_axis,turn_sensitivity,cfg.invert,
+                                   (float)(cfg.swap_sticks?cfg.deadzone:cfg.right_deadzone)/100.0f);
     if(gameplay_enabled && gameplay_armed) CT_VirtualSet(1,&state);
     else CT_VirtualClear(1);
     for(unsigned i=0;i<7;++i) previous_game[i]=SourceDown(cfg.game_binding[i]);

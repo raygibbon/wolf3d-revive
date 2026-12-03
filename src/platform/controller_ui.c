@@ -133,8 +133,8 @@ static int RowCount(void)
 {
     switch(page) {
     case PAGE_ROOT:return 8;
-    case PAGE_TOUCH:return 12;
-    case PAGE_PAD:return 6;
+    case PAGE_TOUCH:return 15;
+    case PAGE_PAD:return 7;
     case PAGE_PROFILES:return (int)CT_ControllerProfileCount()+6;
     default:return 0;
     }
@@ -210,9 +210,11 @@ static void RowText(int row,char *label,size_t label_size,char *value,size_t val
         else if(row==6) (void)snprintf(value,value_size,"Enter");
         else (void)snprintf(value,value_size,"Enter");
     } else if(page==PAGE_TOUCH) {
-        static const char *const labels[]={"Opacity","Control Size","Joystick Dead Zone",
-            "Move Sensitivity","Turn Sensitivity","Touch Aim Sensitivity","Aim Region Start",
-            "Aim Side","Run Behaviour","Floating Joystick","Reset Touch Layout","Back"};
+        static const char *const labels[]={"Opacity","Control Size","Move/Turn Dead Zone",
+            "Move Sensitivity","Turn Sensitivity","Touch Aim Sensitivity",
+            "Strafe Dead Zone","Strafe Sensitivity","Swap Stick Roles",
+            "Aim Region Start","Aim Side","Run Behaviour","Floating Joystick",
+            "Reset Touch Layout","Back"};
         (void)snprintf(label,label_size,"%s",labels[row]);
         switch(row) {
         case 0:(void)snprintf(value,value_size,"%u%%",touch.opacity);break;
@@ -221,15 +223,18 @@ static void RowText(int row,char *label,size_t label_size,char *value,size_t val
         case 3:(void)snprintf(value,value_size,"%u%%",touch.move_sensitivity);break;
         case 4:(void)snprintf(value,value_size,"%u%%",touch.turn_sensitivity);break;
         case 5:(void)snprintf(value,value_size,"%u%%",touch.aim_sensitivity);break;
-        case 6:(void)snprintf(value,value_size,"%u%%",touch.aim_start);break;
-        case 7:(void)snprintf(value,value_size,"%s",touch.aim_side?"Left":"Right");break;
-        case 8:(void)snprintf(value,value_size,"%s",RunName(touch.run_mode));break;
-        case 9:(void)snprintf(value,value_size,"%s",touch.floating?"On":"Off");break;
+        case 6:(void)snprintf(value,value_size,"%u%%",touch.strafe_deadzone);break;
+        case 7:(void)snprintf(value,value_size,"%u%%",touch.strafe_sensitivity);break;
+        case 8:(void)snprintf(value,value_size,"%s",touch.swap_sticks?"On":"Off");break;
+        case 9:(void)snprintf(value,value_size,"%u%%",touch.aim_start);break;
+        case 10:(void)snprintf(value,value_size,"%s",touch.aim_side?"Left":"Right");break;
+        case 11:(void)snprintf(value,value_size,"%s",RunName(touch.run_mode));break;
+        case 12:(void)snprintf(value,value_size,"%s",touch.floating?"On":"Off");break;
         default:(void)snprintf(value,value_size,"Enter");break;
         }
     } else if(page==PAGE_PAD) {
         static const char *const labels[]={"Dead Zone","Turn Sensitivity","Invert Turn Axis",
-            "Auto-hide Touch Overlay","Keep Overlay With Pad","Back"};
+            "Auto-hide Touch Overlay","Keep Overlay With Pad","Swap Strafe / Turn Sticks","Back"};
         (void)snprintf(label,label_size,"%s",labels[row]);
         switch(row) {
         case 0:(void)snprintf(value,value_size,"%u%%",pad.deadzone);break;
@@ -237,6 +242,7 @@ static void RowText(int row,char *label,size_t label_size,char *value,size_t val
         case 2:(void)snprintf(value,value_size,"%s",pad.invert?"On":"Off");break;
         case 3:(void)snprintf(value,value_size,"%s",pad.auto_hide?"On":"Off");break;
         case 4:(void)snprintf(value,value_size,"%s",pad.manual_override?"On":"Off");break;
+        case 5:(void)snprintf(value,value_size,"%s",pad.swap_sticks?"On":"Off");break;
         default:(void)snprintf(value,value_size,"Enter");break;
         }
     } else if(page==PAGE_PROFILES) {
@@ -320,12 +326,15 @@ static bool AdjustRow(int row,int direction)
         case 3:TouchStep(&touch.move_sensitivity,1,300,10,direction);break;
         case 4:TouchStep(&touch.turn_sensitivity,1,300,10,direction);break;
         case 5:TouchStep(&touch.aim_sensitivity,1,300,10,direction);break;
-        case 6:TouchStep(&touch.aim_start,0,90,5,direction);break;
-        case 7:touch.aim_side=touch.aim_side?0U:1U;break;
-        case 8:touch.run_mode=(touch.run_mode+(direction<0?2U:1U))%3U;break;
-        case 9:touch.floating=!touch.floating;break;
-        case 10:TouchConfig_ResetLayout(&touch);break;
-        case 11:page=PAGE_ROOT;selected=2;return true;
+        case 6:TouchStep(&touch.strafe_deadzone,0,85,5,direction);break;
+        case 7:TouchStep(&touch.strafe_sensitivity,1,300,10,direction);break;
+        case 8:touch.swap_sticks=!touch.swap_sticks;break;
+        case 9:TouchStep(&touch.aim_start,0,90,5,direction);break;
+        case 10:touch.aim_side=touch.aim_side?0U:1U;break;
+        case 11:touch.run_mode=(touch.run_mode+(direction<0?2U:1U))%3U;break;
+        case 12:touch.floating=!touch.floating;break;
+        case 13:TouchConfig_ResetLayout(&touch);break;
+        case 14:page=PAGE_ROOT;selected=2;return true;
         default:return false;
         }
         (void)TouchConfig_Set(&touch);
@@ -338,7 +347,8 @@ static bool AdjustRow(int row,int direction)
         case 2:pad.invert=!pad.invert;break;
         case 3:pad.auto_hide=!pad.auto_hide;break;
         case 4:pad.manual_override=!pad.manual_override;break;
-        case 5:page=PAGE_ROOT;selected=4;return true;
+        case 5:pad.swap_sticks=!pad.swap_sticks;break;
+        case 6:page=PAGE_ROOT;selected=4;return true;
         default:return false;
         }
         (void)CT_GamepadSet(&pad);
@@ -703,7 +713,7 @@ static void DrawRows(SDL_Renderer *renderer,const panel_geometry *g,int count)
 }
 static void DrawLayout(SDL_Renderer *renderer,const panel_geometry *g)
 {
-    static const char *const game_names[]={"MOVE","FIRE","USE","WEAPON","MENU","CAMERA"};
+    static const char *const game_names[]={"MOVE","FIRE","USE","WEAPON","MENU","STRAFE"};
     static const char *const menu_names[]={"D PAD","CONFIRM","BACK","","",""};
     const char *const *names=layout_menu?menu_names:game_names;
     touch_config touch;LayoutGet(&touch);

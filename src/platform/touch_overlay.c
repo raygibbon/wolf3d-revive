@@ -28,7 +28,7 @@ typedef enum {
     ROLE_USE=W3R_TOUCH_USE,
     ROLE_WEAPON=W3R_TOUCH_WEAPON,
     ROLE_MENU=W3R_TOUCH_MENU,
-    ROLE_CAMERA=W3R_TOUCH_CAMERA,
+    ROLE_STRAFE=W3R_TOUCH_STRAFE,
     ROLE_SWIPE=100,
     ROLE_RECOVERY=101,
     ROLE_MENU_DPAD=102,ROLE_MENU_CONFIRM=103,ROLE_MENU_BACK=104
@@ -46,6 +46,7 @@ static unsigned controller_count;
 static bool menu_mode,tap_passthrough,last_visible;
 static int context=TOUCH_CONTEXT_MENU;
 static unsigned last_style=TOUCH_STYLE_CLASSIC,last_scheme;
+static bool last_swap;
 static int win_w=960,win_h=720,safe_x,safe_y,safe_w=960,safe_h=720;
 static float move_x,move_y,camera_x,camera_y,turn_pixels;
 static double turn_remainder;
@@ -89,14 +90,22 @@ static bool Visible(const touch_config *cfg)
 void TouchOverlay_SetLayout(int w,int h,int sx,int sy,int sw,int sh)
 {
     TouchConfig_ConnectLayoutValidator(TouchOverlay_LayoutValid);
+    TouchConfig_ConnectMenuLayoutValidator(TouchOverlay_LayoutValidMenu);
     if(w>0 && h>0) { win_w=w;win_h=h; }
     safe_x=sx;safe_y=sy;safe_w=sw;safe_h=sh;
     if(safe_w<=0 || safe_h<=0) { safe_x=0;safe_y=0;safe_w=win_w;safe_h=win_h; }
-    LoadConfig();
-    if((context!=TOUCH_CONTEXT_MENU || !menu_mode || editing) &&
-       !TouchOverlay_LayoutValid(&config)) {
-        TouchConfig_ResetLayout(&config);(void)TouchConfig_Set(&config);
+    /* Gameplay and menu geometry are independent; recover each one without
+       disturbing a valid sibling. The editor owns its staged gameplay layout,
+       so an in-progress edit is never reset from under the finger. */
+    touch_config gameplay,menu;
+    TouchConfig_Get(&gameplay);TouchConfig_GetMenu(&menu);
+    if(!editing && !TouchOverlay_LayoutValid(&gameplay)) {
+        TouchConfig_ResetLayout(&gameplay);(void)TouchConfig_Set(&gameplay);
     }
+    if(!TouchOverlay_LayoutValidMenu(&menu)) {
+        TouchConfig_ResetLayout(&menu);(void)TouchConfig_SetMenu(&menu);
+    }
+    LoadConfig();
     TouchOverlay_ClearAll();
 }
 void TouchOverlay_SetControllerCount(unsigned count)
@@ -135,13 +144,13 @@ static int LayoutIndex(int role)
     case ROLE_USE:case ROLE_MENU_BACK:return TOUCH_LAYOUT_USE;
     case ROLE_WEAPON:return TOUCH_LAYOUT_WEAPON;
     case ROLE_MENU:return TOUCH_LAYOUT_MENU;
-    case ROLE_CAMERA:return TOUCH_LAYOUT_CAMERA;
+    case ROLE_STRAFE:return TOUCH_LAYOUT_CAMERA;
     default:return -1;
     }
 }
 static int LayoutRole(int index)
 {
-    static const int roles[]={ROLE_MOVE,ROLE_FIRE,ROLE_USE,ROLE_WEAPON,ROLE_MENU,ROLE_CAMERA};
+    static const int roles[]={ROLE_MOVE,ROLE_FIRE,ROLE_USE,ROLE_WEAPON,ROLE_MENU,ROLE_STRAFE};
     return index>=0 && index<TOUCH_LAYOUT_COUNT?roles[index]:ROLE_NONE;
 }
 static float Unit(const touch_config *cfg)
@@ -183,20 +192,36 @@ bool TouchOverlay_ControlBounds(int role,float *x,float *y,float *radius)
     return true;
 }
 /* Validates every proposed control at once, including global or individual
-   scale changes. Centring clamps each circle inside the safe area. */
-bool TouchOverlay_LayoutValid(const touch_config *cfg)
+   scale changes. Centring clamps each circle inside the safe area. Disabled
+   controls and controls that are inactive for the selected scheme/context do
+   not reserve touch space, matching the runtime pick policy. */
+static bool LayoutActive(const touch_config *cfg,unsigned index,bool menu_context)
+{
+    if(!cfg->control[index].enabled) return false;
+    if(menu_context && index>TOUCH_LAYOUT_USE) return false;
+    if(cfg->aim_scheme==1 && index==TOUCH_LAYOUT_STRAFE) return false;
+    return true;
+}
+static bool LayoutValidInternal(const touch_config *cfg,bool menu_context)
 {
     if(!cfg) return false;
     float x[TOUCH_LAYOUT_COUNT],y[TOUCH_LAYOUT_COUNT],r[TOUCH_LAYOUT_COUNT];
-    for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i)
+    bool active[TOUCH_LAYOUT_COUNT];
+    for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) {
         Centre(LayoutRole((int)i),cfg,&x[i],&y[i],&r[i]);
+        active[i]=LayoutActive(cfg,i,menu_context);
+    }
     for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) for(unsigned j=i+1;j<TOUCH_LAYOUT_COUNT;++j) {
-        if(cfg->aim_scheme==1 && (i==TOUCH_LAYOUT_CAMERA || j==TOUCH_LAYOUT_CAMERA)) continue;
+        if(!active[i] || !active[j]) continue;
         float dx=x[i]-x[j],dy=y[i]-y[j],sum=r[i]+r[j];
         if(dx*dx+dy*dy<sum*sum*TOUCH_TURN_SEPARATION) return false;
     }
     return true;
 }
+bool TouchOverlay_LayoutValid(const touch_config *cfg)
+{ return LayoutValidInternal(cfg,false); }
+bool TouchOverlay_LayoutValidMenu(const touch_config *cfg)
+{ return LayoutValidInternal(cfg,true); }
 static bool InSafe(float px,float py)
 {
     return px>=(float)safe_x && px<=(float)safe_x+(float)safe_w &&
@@ -222,13 +247,13 @@ static bool ControlAvailable(int role,const touch_config *cfg)
     if(index<0 || !Visible(cfg)) return false;
     if(editing) return true; /* all five controls stay usable while editing */
     if(!cfg->control[index].enabled) return false;
-    if(role==ROLE_CAMERA && cfg->aim_scheme!=0) return false;
+    if(role==ROLE_STRAFE && cfg->aim_scheme!=0) return false;
     if(menu_mode && role==ROLE_WEAPON) return false;
     return true;
 }
 static touch_role Pick(float px,float py,const touch_config *cfg)
 {
-    static const int buttons[]={ROLE_FIRE,ROLE_USE,ROLE_WEAPON,ROLE_MENU,ROLE_CAMERA,ROLE_MOVE};
+    static const int buttons[]={ROLE_FIRE,ROLE_USE,ROLE_WEAPON,ROLE_MENU,ROLE_STRAFE,ROLE_MOVE};
     static const int menu_buttons[]={ROLE_MENU_CONFIRM,ROLE_MENU_BACK,ROLE_MENU_DPAD};
     if(menu_mode && !editing) {
         for(unsigned i=0;i<sizeof(menu_buttons)/sizeof(menu_buttons[0]);++i)
@@ -265,8 +290,8 @@ static void Recompute(void)
 {
     held[0]=RoleHeld(ROLE_FIRE);held[1]=RoleHeld(ROLE_USE);
     camera_x=camera_y=0.0f;
-    for(unsigned i=0;i<MAX_FINGERS;++i) if(fingers[i].active && fingers[i].role==ROLE_CAMERA) {
-        float x,y,r;Centre(ROLE_CAMERA,&config,&x,&y,&r);
+    for(unsigned i=0;i<MAX_FINGERS;++i) if(fingers[i].active && fingers[i].role==ROLE_STRAFE) {
+        float x,y,r;Centre(ROLE_STRAFE,&config,&x,&y,&r);
         float dx=(fingers[i].last_x-x)/(r>1.0f?r:1.0f),dy=(fingers[i].last_y-y)/(r>1.0f?r:1.0f);
         float length=sqrtf(dx*dx+dy*dy);if(length>1.f) { dx/=length;dy/=length; }
         camera_x=dx;camera_y=dy;break;
@@ -363,7 +388,7 @@ void TouchOverlay_FingerDown(w3r_finger_id finger,float nx,float ny)
         if(menu_mode || tap_passthrough) { pending_tap=true;tap_x=nx;tap_y=ny; }
         return;
     }
-    if(role==ROLE_CAMERA && RoleHeld(role)) return;
+    if(role==ROLE_STRAFE && RoleHeld(role)) return;
     for(unsigned i=0;i<MAX_FINGERS;++i) if(!fingers[i].active) {
         fingers[i]=(finger_slot){true,finger,role,px,py,px,py};
         if(role==ROLE_FIRE) pending_press|=CT_VFIRE;
@@ -397,7 +422,7 @@ void TouchOverlay_FingerMove(w3r_finger_id finger,float nx,float ny)
        cannot retarget this finger or activate a second control. */
     if(slot->role==ROLE_SWIPE) turn_pixels+=px-slot->last_x;
     slot->last_x=px;slot->last_y=py;
-    if(slot->role==ROLE_MOVE || slot->role==ROLE_CAMERA || slot->role==ROLE_MENU_DPAD) { Recompute();if(menu_mode) UpdateMenuNavigation(); }
+    if(slot->role==ROLE_MOVE || slot->role==ROLE_STRAFE || slot->role==ROLE_MENU_DPAD) { Recompute();if(menu_mode) UpdateMenuNavigation(); }
 }
 void TouchOverlay_FingerUp(w3r_finger_id finger,bool cancelled)
 {
@@ -426,6 +451,7 @@ void TouchOverlay_ClearAll(void)
     nav_start_ns=nav_last_ns=0;
     pending_ui=pending_press=0;pending_tap=false;tap_x=tap_y=0.0f;
     last_visible=Visible(&config);last_style=config.style;last_scheme=config.aim_scheme;
+    last_swap=config.swap_sticks;
 }
 static uint64_t Now(void)
 {
@@ -452,26 +478,36 @@ static void UpdateMenuNavigation(void)
         pending_ui|=(unsigned)direction;nav_last_ns=now;
     }
 }
-/* Radial dead-zone and live-range rescale: stick centre starts at zero and
-   full deflection reaches the configured maximum without a digital step. */
+/* Radial dead-zone and live-range rescale shared by both touch sticks. The
+   centre starts at zero and full deflection reaches the original maximum
+   without a digital step. A disabled (zero) dead zone means no live input,
+   matching the virtual input contract. */
+static bool StickVector(float x,float y,float deadzone,float *out_x,float *out_y)
+{
+    if(!(deadzone>0.0f && deadzone<0.95f)) return false;
+    float length=sqrtf(x*x+y*y);
+    if(length<=deadzone) return false;
+    float scale=(length-deadzone)/((1.0f-deadzone)*length);
+    float sx=x*scale,sy=y*scale;
+    float live=sqrtf(sx*sx+sy*sy);
+    if(live>1.0f) { sx/=live;sy/=live; }
+    *out_x=sx;*out_y=sy;
+    return true;
+}
 static float StickTurnRate(float x,float y,float deadzone,bool invert)
 {
-    if(!(deadzone>0.0f && deadzone<0.95f)) return 0.0f;
-    float length=sqrtf(x*x+y*y);
-    if(length<=deadzone) return 0.0f;
-    float scale=(length-deadzone)/((1.0f-deadzone)*length);
-    float live=sqrtf(x*x+y*y)*scale;
-    float rate=x*scale;
-    if(live>1.0f) rate/=live;
-    rate=Clamp(rate,-1.0f,1.0f);
-    if(invert) rate= -rate;
-    return rate;
+    float sx=0.0f,sy=0.0f;
+    if(!StickVector(x,y,deadzone,&sx,&sy)) return 0.0f;
+    float rate=invert?-sx:sx;
+    return Clamp(rate,-1.0f,1.0f);
 }
 void TouchOverlay_Pump(void)
 {
     LoadConfig();
-    /* A style change is a controller replacement: abandon every held finger. */
-    if(last_style!=config.style || last_scheme!=config.aim_scheme || last_visible!=Visible(&config)) TouchOverlay_ClearAll();
+    /* A style, scheme or stick-role change is a controller replacement:
+       abandon every held finger so no stale axis survives the transition. */
+    if(last_style!=config.style || last_scheme!=config.aim_scheme ||
+       last_swap!=config.swap_sticks || last_visible!=Visible(&config)) TouchOverlay_ClearAll();
     if(editing) { CT_VirtualClear(0);return; }
     if(context==TOUCH_CONTEXT_INFORMATIONAL) {
         /* Startup artwork and other informational screens use plain tap or
@@ -490,12 +526,29 @@ void TouchOverlay_Pump(void)
     state.deadzone=(float)config.deadzone/100.0f;
     state.buttons=(held[0]?CT_VFIRE:0u)|(held[1]?CT_VUSE:0u)|pending_press;
     pending_press=0;
+    float run_axis=0.0f;
     if(config.aim_scheme==0) {
-        state.move_x=Clamp(move_x*(float)config.move_sensitivity/100.0f,-1.0f,1.0f);
-        state.move_y=Clamp(-move_y*(float)config.move_sensitivity/100.0f,-1.0f,1.0f);
-        float rate=StickTurnRate(camera_x,camera_y,state.deadzone,config.invert);
-        state.turn_rate=Clamp(rate*(float)config.sensitivity/10.0f*(float)config.turn_sensitivity/100.0f,-2.0f,2.0f);
+        /* Default dual analogue: the left stick moves (vertical) and turns
+           (horizontal); the right stick strafes horizontally only. Swapping
+           exchanges those two physical roles without changing either tuning
+           contract. Each stick is dead-zoned and rescaled independently. */
+        float move_stick_x=config.swap_sticks?camera_x:move_x;
+        float move_stick_y=config.swap_sticks?camera_y:move_y;
+        float strafe_stick_x=config.swap_sticks?move_x:camera_x;
+        float mx=0.0f,my=0.0f,sx=0.0f,sy=0.0f;
+        bool moving=StickVector(move_stick_x,move_stick_y,state.deadzone,&mx,&my);
+        bool strafing=StickVector(strafe_stick_x,0.0f,
+                                  (float)config.strafe_deadzone/100.0f,&sx,&sy);
+        state.move_x=strafing?Clamp(sx*(float)config.strafe_sensitivity/100.0f,-1.0f,1.0f):0.0f;
+        state.move_y=moving?Clamp(-my*(float)config.move_sensitivity/100.0f,-1.0f,1.0f):0.0f;
+        float rate=moving?(config.invert?-mx:mx):0.0f;
+        state.turn_rate=Clamp(rate*(float)config.sensitivity/10.0f*
+                              (float)config.turn_sensitivity/100.0f,-2.0f,2.0f);
+        run_axis=moving?sqrtf(mx*mx+my*my):0.0f;
         turn_pixels=0.0f;turn_remainder=0.0;
+        /* Both stick vectors already include their own dead zone; suppress the
+           engine's combined-vector dead zone so it cannot couple the two. */
+        state.deadzone=0.001f;
     } else if(config.style==TOUCH_STYLE_CLASSIC) {
         /* Classic reinterpretation: the stick's vertical axis is movement and
            its horizontal axis is a proportional turn rate. It never emits
@@ -506,6 +559,7 @@ void TouchOverlay_Pump(void)
         float rate=StickTurnRate(move_x,move_y,state.deadzone,config.invert);
         state.turn_rate=Clamp(rate*(float)config.sensitivity/10.0f*
                               (float)config.turn_sensitivity/100.0f,-2.0f,2.0f);
+        run_axis=sqrtf(move_x*move_x+move_y*move_y);
     } else {
         /* Modern keeps the stick's horizontal axis as strafe. Free-surface
            swipes are the only touch source of relative turns. */
@@ -524,9 +578,9 @@ void TouchOverlay_Pump(void)
         int whole=(int)counts;
         turn_remainder=counts-(double)whole;
         state.turn=whole;
+        run_axis=sqrtf(move_x*move_x+move_y*move_y);
     }
-    if(config.run_mode==1 || (config.run_mode==0 &&
-       sqrtf(move_x*move_x+move_y*move_y)>=0.80f)) state.buttons|=CT_VRUN;
+    if(config.run_mode==1 || (config.run_mode==0 && run_axis>=0.80f)) state.buttons|=CT_VRUN;
     CT_VirtualSet(0,&state);
 }
 unsigned TouchOverlay_ConsumeUI(unsigned *weapon)
@@ -610,6 +664,7 @@ void TouchOverlay_CancelEdit(void)
 void TouchOverlay_ConnectEditor(void)
 {
     TouchConfig_ConnectLayoutValidator(TouchOverlay_LayoutValid);
+    TouchConfig_ConnectMenuLayoutValidator(TouchOverlay_LayoutValidMenu);
     static const touch_editor_ops ops={
         TouchOverlay_SetEditMode,TouchOverlay_EditMode,TouchOverlay_EditSelection,
         TouchOverlay_SetEditSelection,TouchOverlay_AdjustEditSize,TouchOverlay_NudgeEdit,
@@ -739,7 +794,7 @@ static void DrawControl(SDL_Renderer *renderer,int role,const touch_config *cfg)
              role==ROLE_WEAPON?2:role==ROLE_MENU?3:-1;
     if(icon>=0 && DrawTabler(renderer,icon,cx,cy,rx,active,cfg)) return;
     switch(role) {
-    case ROLE_MENU_DPAD:case ROLE_MOVE:case ROLE_CAMERA: {
+    case ROLE_MENU_DPAD:case ROLE_MOVE:case ROLE_STRAFE: {
         if(role==ROLE_MENU_DPAD) {
             /* Four digital direction targets share the pad's existing menu
                position and ownership; no gameplay joystick is drawn here. */
@@ -755,8 +810,8 @@ static void DrawControl(SDL_Renderer *renderer,int role,const touch_config *cfg)
             break;
         }
         /* The gameplay joystick thumb follows the finger. */
-        float tx=cx+(role==ROLE_CAMERA?camera_x:move_x)*rx*0.55f,ty=cy+(role==ROLE_CAMERA?camera_y:move_y)*ry*0.55f;
-        bool thumb=role==ROLE_CAMERA?(camera_x!=0.0f || camera_y!=0.0f):(move_x!=0.0f || move_y!=0.0f);
+        float tx=cx+(role==ROLE_STRAFE?camera_x:move_x)*rx*0.55f,ty=cy+(role==ROLE_STRAFE?camera_y:move_y)*ry*0.55f;
+        bool thumb=role==ROLE_STRAFE?(camera_x!=0.0f || camera_y!=0.0f):(move_x!=0.0f || move_y!=0.0f);
         if(editing && held_role) thumb=true;
         FillCircle(renderer,tx,ty,rx*0.24f,true,cfg);
         StrokeCircle(renderer,tx,ty,rx*0.24f,ry*0.24f,thumb,!thumb,cfg);
@@ -824,7 +879,7 @@ void TouchOverlay_Draw(void *opaque)
            controller hand-off leaves no overlay at all. */
         DrawControl(renderer,ROLE_RECOVERY,&config);
     } else {
-        static const int roles[]={ROLE_MOVE,ROLE_FIRE,ROLE_USE,ROLE_WEAPON,ROLE_MENU,ROLE_CAMERA};
+        static const int roles[]={ROLE_MOVE,ROLE_FIRE,ROLE_USE,ROLE_WEAPON,ROLE_MENU,ROLE_STRAFE};
         static const int menu_roles[]={ROLE_MENU_DPAD,ROLE_MENU_CONFIRM,ROLE_MENU_BACK};
         const int *draw_roles=menu_mode && !editing?menu_roles:roles;
         unsigned role_count=menu_mode && !editing?3U:TOUCH_LAYOUT_COUNT;

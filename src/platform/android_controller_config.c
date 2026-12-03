@@ -2,6 +2,7 @@
 #include "android_controller_config.h"
 #ifdef __ANDROID__
 #include "controller_config_bridge.h"
+#include "controller_input.h"
 #include "virtual_input.h"
 #include <SDL3/SDL.h>
 #include <jni.h>
@@ -98,6 +99,14 @@ void AndroidControllerConfig_Poll(void)
 }
 bool AndroidControllerConfig_Active(void) { return active; }
 bool AndroidControllerConfig_ConsumeSave(void) { bool result=save_request;save_request=false;return result; }
+/* Java remapping polls this SDL-semantic capture instead of translating raw
+   Android keycodes, so the dialog and runtime agree on every controller. */
+JNIEXPORT void JNICALL Java_com_gibbyte_wolf3drevive_Wolf3DActivity_nativeControllerCaptureStart
+    (JNIEnv *env,jclass unused) { (void)env;(void)unused;Controller_CaptureStart(); }
+JNIEXPORT jint JNICALL Java_com_gibbyte_wolf3drevive_Wolf3DActivity_nativeControllerCaptureSource
+    (JNIEnv *env,jclass unused) { (void)env;(void)unused;return (jint)Controller_CaptureSource(); }
+JNIEXPORT void JNICALL Java_com_gibbyte_wolf3drevive_Wolf3DActivity_nativeControllerCaptureStop
+    (JNIEnv *env,jclass unused) { (void)env;(void)unused;Controller_CaptureStop(); }
 #else
 void AndroidControllerConfig_Init(void) {}
 void AndroidControllerConfig_Shutdown(void) {}

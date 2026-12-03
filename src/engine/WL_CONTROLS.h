@@ -29,18 +29,23 @@ typedef enum { TOUCH_VISIBILITY_AUTOMATIC=0, TOUCH_VISIBILITY_ALWAYS=1, TOUCH_VI
    preset and physical gamepad mappings. */
 typedef enum { TOUCH_STYLE_CLASSIC=0, TOUCH_STYLE_MODERN=1 } touch_style;
 enum { TOUCH_LAYOUT_MOVE,TOUCH_LAYOUT_FIRE,TOUCH_LAYOUT_USE,
-       TOUCH_LAYOUT_WEAPON,TOUCH_LAYOUT_MENU,TOUCH_LAYOUT_CAMERA,TOUCH_LAYOUT_COUNT };
+       TOUCH_LAYOUT_WEAPON,TOUCH_LAYOUT_MENU,TOUCH_LAYOUT_CAMERA,
+       /* The second dual-stick control is a strafe stick. The legacy name is
+          retained as an alias so existing callers and saved profiles migrate. */
+       TOUCH_LAYOUT_STRAFE=TOUCH_LAYOUT_CAMERA,TOUCH_LAYOUT_COUNT };
 typedef struct { unsigned x,y,scale,opacity; bool enabled; } touch_control_layout;
 typedef struct {
     unsigned visibility,style,opacity,size,deadzone,sensitivity;
     bool invert;
     unsigned scale; /* overall control scale, percent */
     unsigned move_sensitivity,turn_sensitivity,aim_sensitivity;
+    unsigned strafe_deadzone,strafe_sensitivity; /* independent strafe stick */
     unsigned aim_start; /* 0..100, percent from left; swipe aim region begins here */
     unsigned aim_side;  /* 0 right, 1 left */
     unsigned run_mode;  /* 0 auto, 1 always run, 2 always walk */
     bool floating;
     unsigned aim_scheme; /* 0 dual stick, 1 legacy */
+    bool swap_sticks;    /* dual stick: exchange move/turn and strafe roles */
     touch_control_layout control[TOUCH_LAYOUT_COUNT];
 } touch_config;
 void TouchConfig_Defaults(touch_config *config);
@@ -52,7 +57,9 @@ unsigned TouchConfig_CycleStyle(unsigned style,int direction);
 /* The SDL presentation layer owns safe-area geometry but settings live in the
    engine. Connect a pure validator so menu/config changes use the same rules. */
 void TouchConfig_ConnectLayoutValidator(bool (*validator)(const touch_config *));
+void TouchConfig_ConnectMenuLayoutValidator(bool (*validator)(const touch_config *));
 bool TouchConfig_LayoutValid(const touch_config *config);
+bool TouchConfig_LayoutValidMenu(const touch_config *config);
 /* The original controls menu owns the edit page; the SDL presentation layer
    owns the actual drag state. This narrow bridge keeps the engine SDL-free. */
 typedef struct {
@@ -141,7 +148,7 @@ typedef struct {
     bool manual_override; /* keep the touch overlay even with a pad connected */
     unsigned game_binding[CT_PAD_GAME_ACTIONS],menu_binding[CT_PAD_MENU_ACTIONS];
     unsigned right_deadzone,move_sensitivity,trigger_press,trigger_release;
-    bool swap_sticks;
+    bool swap_sticks;     /* exchange strafe/turn axes; left stick still moves */
 } ct_gamepad_config;
 /* Connection status is supplied by the platform adapter, not a user setting. */
 void CT_GamepadSetConnected(bool connected);

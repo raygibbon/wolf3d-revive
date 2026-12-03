@@ -54,8 +54,8 @@ final class TouchLayoutView extends View {
     boolean validLayout() {
         float[] circles = geometry(getWidth(), getHeight());
         if (getWidth() <= 0 || getHeight() <= 0) return false;
-        for (int i = 0; i < count(); i++)
-            for (int j = i + 1; j < count(); j++) {
+        for (int i = 0; i < count(); i++) if (layout.active(i, menu))
+            for (int j = i + 1; j < count(); j++) if (layout.active(j, menu)) {
                 float dx = circles[i*3] - circles[j*3], dy = circles[i*3+1] - circles[j*3+1];
                 float sum = circles[i*3+2] + circles[j*3+2];
                 if (dx*dx + dy*dy < sum*sum*.5625f) return false;
@@ -123,10 +123,13 @@ final class TouchLayoutView extends View {
             getParent().requestDisallowInterceptTouchEvent(false); invalidate(); return true;
         }
         if (event.getActionMasked() == MotionEvent.ACTION_MOVE || event.getActionMasked() == MotionEvent.ACTION_UP) {
+            getParent().requestDisallowInterceptTouchEvent(true);
             layout.x[held] = TouchLayout.clamp(Math.round(event.getX() * 1000f / w));
             layout.y[held] = TouchLayout.clamp(Math.round(event.getY() * 1000f / h));
             if (event.getActionMasked() == MotionEvent.ACTION_UP) {
-                if (!layout.canPlace(held, layout.x[held], layout.y[held], count())) {
+                /* The preview's exact geometry is the authority, so a saved
+                   layout cannot disagree with runtime collision checks. */
+                if (!validLayout()) {
                     layout.x[held] = oldX; layout.y[held] = oldY;
                     Toast.makeText(getContext(), "Controls are too close together", Toast.LENGTH_SHORT).show();
                 }

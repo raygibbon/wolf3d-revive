@@ -179,10 +179,23 @@ static void Profile(const record *records,unsigned count,const char *section,ct_
         p->binding[a][slot]=(unsigned)r->number;
     }
 }
+static const record *TouchControlValue(const record *records,unsigned count,
+                                       const char *section,const char *name,
+                                       const char *legacy,const char *field)
+{
+    char key[NAME_SIZE];
+    (void)snprintf(key,sizeof(key),"%s_%s",name,field);
+    const record *value=Find(records,count,section,key);
+    if(!value && legacy) {
+        (void)snprintf(key,sizeof(key),"%s_%s",legacy,field);
+        value=Find(records,count,section,key);
+    }
+    return value;
+}
 static void TouchLayout(const record *records,unsigned count,const char *section,touch_config *touch)
 {
-    static const char *const names[]={"move","fire","use","weapon","menu","camera"};
-    char key[NAME_SIZE];
+    static const char *const names[]={"move","fire","use","weapon","menu","strafe"};
+    static const char *const legacy_names[]={NULL,NULL,NULL,NULL,NULL,"camera"};
     static const char *const modes[]={"automatic","always","hidden"};
     const record *visibility=Find(records,count,section,"visibility");
     if(visibility) {
@@ -208,6 +221,9 @@ static void TouchLayout(const record *records,unsigned count,const char *section
     touch->move_sensitivity=Number(Find(records,count,section,"move_sensitivity"),touch->move_sensitivity,1,300);
     touch->turn_sensitivity=Number(Find(records,count,section,"turn_sensitivity"),touch->turn_sensitivity,1,300);
     touch->aim_sensitivity=Number(Find(records,count,section,"aim_sensitivity"),touch->aim_sensitivity,1,300);
+    touch->strafe_deadzone=Number(Find(records,count,section,"strafe_deadzone"),touch->strafe_deadzone,0,85);
+    touch->strafe_sensitivity=Number(Find(records,count,section,"strafe_sensitivity"),touch->strafe_sensitivity,1,300);
+    touch->swap_sticks=Bool(Find(records,count,section,"swap_sticks"),touch->swap_sticks);
     touch->aim_start=Number(Find(records,count,section,"aim_start"),touch->aim_start,0,90);
     touch->aim_side=Number(Find(records,count,section,"aim_side"),touch->aim_side,0,1);
     touch->run_mode=Number(Find(records,count,section,"run_mode"),touch->run_mode,0,2);
@@ -217,16 +233,16 @@ static void TouchLayout(const record *records,unsigned count,const char *section
     else if(Find(records,count,section,"style")) touch->aim_scheme=1;
 
     for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) {
-        (void)snprintf(key,sizeof(key),"%s_x",names[i]);
-        touch->control[i].x=Number(Find(records,count,section,key),touch->control[i].x,0,1000);
-        (void)snprintf(key,sizeof(key),"%s_y",names[i]);
-        touch->control[i].y=Number(Find(records,count,section,key),touch->control[i].y,0,1000);
-        (void)snprintf(key,sizeof(key),"%s_scale",names[i]);
-        touch->control[i].scale=Number(Find(records,count,section,key),touch->control[i].scale,50,160);
-        (void)snprintf(key,sizeof(key),"%s_opacity",names[i]);
-        touch->control[i].opacity=Number(Find(records,count,section,key),touch->control[i].opacity,10,100);
-        (void)snprintf(key,sizeof(key),"%s_enabled",names[i]);
-        touch->control[i].enabled=Bool(Find(records,count,section,key),touch->control[i].enabled);
+        touch->control[i].x=Number(TouchControlValue(records,count,section,names[i],legacy_names[i],"x"),
+                                   touch->control[i].x,0,1000);
+        touch->control[i].y=Number(TouchControlValue(records,count,section,names[i],legacy_names[i],"y"),
+                                   touch->control[i].y,0,1000);
+        touch->control[i].scale=Number(TouchControlValue(records,count,section,names[i],legacy_names[i],"scale"),
+                                       touch->control[i].scale,50,160);
+        touch->control[i].opacity=Number(TouchControlValue(records,count,section,names[i],legacy_names[i],"opacity"),
+                                         touch->control[i].opacity,10,100);
+        touch->control[i].enabled=Bool(TouchControlValue(records,count,section,names[i],legacy_names[i],"enabled"),
+                                       touch->control[i].enabled);
     }
     /* Legacy files had two weapon buttons. One forward-cycle control inherits
        the old Next-weapon position (or Prev when only that one was customised).
@@ -394,17 +410,21 @@ static bool AppendTouch(char *out,size_t *n,const char *section,
 {
     static const char *const modes[]={"automatic","always","hidden"};
     static const char *const styles[]={"classic","modern"};
-    static const char *const names[]={"move","fire","use","weapon","menu","camera"};
+    static const char *const names[]={"move","fire","use","weapon","menu","strafe"};
     if(include_header && !Append(out,n,"\n[%s]\n",section)) return false;
     if(!Append(out,n,"visibility = \"%s\"\nstyle = \"%s\"\nopacity = %u\nsize = %u\ndeadzone = %u\n"
                "sensitivity = %u\ninvert_horizontal = %s\nscale = %u\n"
                "move_sensitivity = %u\nturn_sensitivity = %u\naim_sensitivity = %u\n"
-               "aim_start = %u\naim_side = %u\nrun_mode = %u\nfloating = %s\naim_scheme = %u\n",
+               "strafe_deadzone = %u\nstrafe_sensitivity = %u\n"
+               "aim_start = %u\naim_side = %u\nrun_mode = %u\nfloating = %s\naim_scheme = %u\n"
+               "swap_sticks = %s\n",
                modes[touch->visibility<3?touch->visibility:0],
                styles[touch->style<2?touch->style:0],touch->opacity,touch->size,
                touch->deadzone,touch->sensitivity,touch->invert?"true":"false",touch->scale,
                touch->move_sensitivity,touch->turn_sensitivity,touch->aim_sensitivity,
-               touch->aim_start,touch->aim_side,touch->run_mode,touch->floating?"true":"false",touch->aim_scheme))
+               touch->strafe_deadzone,touch->strafe_sensitivity,
+               touch->aim_start,touch->aim_side,touch->run_mode,touch->floating?"true":"false",
+               touch->aim_scheme,touch->swap_sticks?"true":"false"))
         return false;
     for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i)
         if(!Append(out,n,"%s_x = %u\n%s_y = %u\n%s_scale = %u\n%s_opacity = %u\n%s_enabled = %s\n",

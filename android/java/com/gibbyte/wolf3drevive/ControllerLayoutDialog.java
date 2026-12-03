@@ -63,54 +63,60 @@ final class ControllerLayoutDialog {
         }
     }
     private static void captureGamepad(Context theme,int[] working,int context,int action,Runnable refresh) {
-        final boolean[] armed={false};
         AlertDialog capture=new AlertDialog.Builder(theme).setTitle("Assign " + GamepadBindings.LABELS[context][action])
-            .setMessage("Release controls, then press the button or trigger. If opened by touch, press and release once to arm.")
+            .setMessage("Press a button, trigger, D-pad direction or stick click. SDL semantic mapping is used, so the same control is captured on every controller.")
             .setNegativeButton("Cancel",null).create();
-        capture.setOnKeyListener((dialog,code,event)->{
-            android.view.InputDevice device=event.getDevice();
-            if(device==null || (device.getSources() & android.view.InputDevice.SOURCE_GAMEPAD)!=android.view.InputDevice.SOURCE_GAMEPAD) return false;
-            int source=gamepadKey(code); if(source==0) return true;
-            if(event.getAction()==android.view.KeyEvent.ACTION_UP) { armed[0]=true;return true; }
-            if(armed[0] && event.getAction()==android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount()==0) {
-                GamepadBindings.assign(working,context,action,source);capture.dismiss();refresh.run();
-            }
-            return true;
-        });
-        capture.setOnShowListener(ignored->{
-            android.view.View root=capture.getWindow().getDecorView();root.setFocusableInTouchMode(true);root.requestFocus();
-            root.setOnGenericMotionListener((v,event)->{
-                if((event.getSource() & android.view.InputDevice.SOURCE_JOYSTICK)!=android.view.InputDevice.SOURCE_JOYSTICK) return false;
-                float l=Math.max(event.getAxisValue(android.view.MotionEvent.AXIS_LTRIGGER),event.getAxisValue(android.view.MotionEvent.AXIS_BRAKE));
-                float r=Math.max(event.getAxisValue(android.view.MotionEvent.AXIS_RTRIGGER),event.getAxisValue(android.view.MotionEvent.AXIS_GAS));
-                float x=event.getAxisValue(android.view.MotionEvent.AXIS_HAT_X),y=event.getAxisValue(android.view.MotionEvent.AXIS_HAT_Y);
-                if(l<.15f && r<.15f && Math.abs(x)<.15f && Math.abs(y)<.15f) armed[0]=true;
-                else if(armed[0]) {
-                    int source=l>.65f?27:r>.65f?28:y<-.65f?12:y>.65f?13:x<-.65f?14:x>.65f?15:0;
-                    if(source!=0) { GamepadBindings.assign(working,context,action,source);capture.dismiss();refresh.run(); }
+        final boolean[] stopped={false};
+        final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
+        final Runnable poll=new Runnable() {
+            public void run() {
+                if (stopped[0]) return;
+                int source=Wolf3DActivity.nativeControllerCaptureSource();
+                if (source>0) {
+                    GamepadBindings.assign(working,context,action,source);
+                    capture.dismiss(); refresh.run(); return;
                 }
-                return true;
-            });
-        });
+                handler.postDelayed(this,50);
+            }
+        };
+        capture.setOnShowListener(ignored->{ Wolf3DActivity.nativeControllerCaptureStart(); handler.post(poll); });
+        capture.setOnDismissListener(ignored->{ stopped[0]=true; handler.removeCallbacks(poll); Wolf3DActivity.nativeControllerCaptureStop(); });
         capture.show();
     }
     private static void showGamepadDiagnostic(Context theme) {
-        TextView output=new TextView(theme);output.setPadding(24,16,24,16);
+        TextView semantic=new TextView(theme);semantic.setPadding(24,16,24,0);
+        semantic.setText("SDL semantic input: waiting");
+        TextView output=new TextView(theme);output.setPadding(24,8,24,16);
         String name=connectedGamepad();output.setText(name==null?"No gamepad connected":"Android input: " + name + "\nPress buttons or move sticks. Game actions are not sent from this screen.");
-        ScrollView scroll=new ScrollView(theme);scroll.addView(output);
+        LinearLayout body=new LinearLayout(theme);body.setOrientation(LinearLayout.VERTICAL);
+        body.addView(semantic);body.addView(output);
+        ScrollView scroll=new ScrollView(theme);scroll.addView(body);
         AlertDialog dialog=new AlertDialog.Builder(theme).setTitle("Controller input test").setView(scroll).setPositiveButton("Close",null).create();
         dialog.setOnKeyListener((d,code,event)->{
             android.view.InputDevice device=event.getDevice();
             if(device==null || (device.getSources() & android.view.InputDevice.SOURCE_GAMEPAD)!=android.view.InputDevice.SOURCE_GAMEPAD) return false;
-            output.setText("Android input: " + device.getName() + "\nVendor: " + device.getVendorId() + " Product: " + device.getProductId() + "\nButton: " + android.view.KeyEvent.keyCodeToString(code) + " / " + GamepadBindings.name(gamepadKey(code)) + "\nState: " + (event.getAction()==android.view.KeyEvent.ACTION_DOWN?"down":"up"));return true;
+            output.setText("Android input: " + device.getName() + "\nVendor: " + device.getVendorId() + " Product: " + device.getProductId() + "\nButton: " + android.view.KeyEvent.keyCodeToString(code) + " / raw " + gamepadKey(code) + "\nState: " + (event.getAction()==android.view.KeyEvent.ACTION_DOWN?"down":"up"));return true;
         });
+        final boolean[] stopped={false};
+        final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
+        final Runnable poll=new Runnable() {
+            public void run() {
+                if (stopped[0]) return;
+                int source=Wolf3DActivity.nativeControllerCaptureSource();
+                if (source>0) semantic.setText("SDL semantic input: " + GamepadBindings.name(source) + " (#" + source + ")");
+                handler.postDelayed(this,50);
+            }
+        };
         dialog.setOnShowListener(ignored->{ android.view.View root=dialog.getWindow().getDecorView();root.setFocusableInTouchMode(true);root.requestFocus();
+            Wolf3DActivity.nativeControllerCaptureStart();handler.post(poll);
             root.setOnGenericMotionListener((v,event)->{
                 android.view.InputDevice device=event.getDevice();
                 if(device==null || (event.getSource() & android.view.InputDevice.SOURCE_JOYSTICK)!=android.view.InputDevice.SOURCE_JOYSTICK) return false;
                 output.setText(String.format(java.util.Locale.ROOT,"Android input: %s\nVendor: %d Product: %d\nLeft: %.2f, %.2f\nRight: %.2f, %.2f\nTriggers: %.2f, %.2f\nD-pad: %.0f, %.0f",device.getName(),device.getVendorId(),device.getProductId(),event.getAxisValue(android.view.MotionEvent.AXIS_X),event.getAxisValue(android.view.MotionEvent.AXIS_Y),event.getAxisValue(android.view.MotionEvent.AXIS_Z),event.getAxisValue(android.view.MotionEvent.AXIS_RZ),Math.max(event.getAxisValue(android.view.MotionEvent.AXIS_LTRIGGER),event.getAxisValue(android.view.MotionEvent.AXIS_BRAKE)),Math.max(event.getAxisValue(android.view.MotionEvent.AXIS_RTRIGGER),event.getAxisValue(android.view.MotionEvent.AXIS_GAS)),event.getAxisValue(android.view.MotionEvent.AXIS_HAT_X),event.getAxisValue(android.view.MotionEvent.AXIS_HAT_Y)));return true;
             });
-        });dialog.show();
+        });
+        dialog.setOnDismissListener(ignored->{ stopped[0]=true;handler.removeCallbacks(poll);Wolf3DActivity.nativeControllerCaptureStop(); });
+        dialog.show();
     }
     private static void showGamepad(Context theme, int[] staged, int[] defaults) {
         int[] working=staged.clone(); final int[] context={0}, selected={0};
@@ -133,29 +139,35 @@ final class ControllerLayoutDialog {
         Button clear=new Button(theme);clear.setText("Clear binding");clear.setOnClickListener(v->{GamepadBindings.assign(working,context[0],selected[0],0);refresh.run();});panel.addView(clear);
         Button reset=new Button(theme);reset.setText("Reset selected binding");reset.setOnClickListener(v->{GamepadBindings.assign(working,context[0],selected[0],defaults[GamepadBindings.offset(context[0])+selected[0]]);refresh.run();});panel.addView(reset);
         Button resetContext=new Button(theme);resetContext.setText("Reset current controls");resetContext.setOnClickListener(v->{GamepadBindings.resetContext(working,defaults,context[0]);refresh.run();});panel.addView(resetContext);
-        SeekBar deadzone=settingSlider(theme,panel,"Stick dead zone",0,85,working[0]);
-        SeekBar rightDeadzone=settingSlider(theme,panel,"Right stick dead zone",0,85,working[5]);
+        SeekBar deadzone=settingSlider(theme,panel,"Move/strafe dead zone",0,85,working[0]);
+        SeekBar rightDeadzone=settingSlider(theme,panel,"Turn stick dead zone",0,85,working[5]);
         SeekBar moveSensitivity=settingSlider(theme,panel,"Movement sensitivity",25,300,working[6]);
         SeekBar sensitivity=settingSlider(theme,panel,"Turning sensitivity",25,300,working[1]);
         SeekBar triggerPress=settingSlider(theme,panel,"Trigger activation threshold",5,95,working[8]);
         SeekBar triggerRelease=settingSlider(theme,panel,"Trigger release threshold",0,95,working[9]);
-        updateSliderLabel(rightDeadzone,"Right stick dead zone",0);updateSliderLabel(moveSensitivity,"Movement sensitivity",25);
+        updateSliderLabel(rightDeadzone,"Turn stick dead zone",0);updateSliderLabel(moveSensitivity,"Movement sensitivity",25);
         updateSliderLabel(triggerPress,"Trigger activation threshold",5);updateSliderLabel(triggerRelease,"Trigger release threshold",0);
-        updateSliderLabel(deadzone,"Stick dead zone",0);updateSliderLabel(sensitivity,"Turning sensitivity",25);
+        updateSliderLabel(deadzone,"Move/strafe dead zone",0);updateSliderLabel(sensitivity,"Turning sensitivity",25);
         CheckBox invert=new CheckBox(theme);invert.setText("Invert turning");invert.setChecked(working[2]!=0);panel.addView(invert);
-        CheckBox swap=new CheckBox(theme);swap.setText("Swap sticks");swap.setChecked(working[7]!=0);panel.addView(swap);
+        final boolean[] padSwap={working[7]!=0};
+        Button swap=new Button(theme);
+        Runnable refreshSwap=()->swap.setText(padSwap[0]
+            ? "Sticks: left turns / right strafes (tap to swap)"
+            : "Sticks: left strafes / right turns (tap to swap)");
+        swap.setOnClickListener(v->{padSwap[0]=!padSwap[0];refreshSwap.run();});
+        refreshSwap.run();panel.addView(swap);
         CheckBox hide=new CheckBox(theme);hide.setText("Automatically hide touch controls when a gamepad is connected");hide.setChecked(working[3]!=0);panel.addView(hide);
         CheckBox keep=new CheckBox(theme);keep.setText("Keep touch controls visible with a gamepad");keep.setChecked(working[4]!=0);panel.addView(keep);
         TextView note=new TextView(theme);note.setText("Save the main controller dialog to apply these settings.");panel.addView(note);
         ScrollView scroll=new ScrollView(theme);scroll.addView(panel);
         new AlertDialog.Builder(theme).setTitle("Physical controller").setView(scroll)
-            .setPositiveButton("Done",(d,w)->{working[0]=deadzone.getProgress();working[1]=sensitivity.getProgress()+25;working[2]=invert.isChecked()?1:0;working[3]=hide.isChecked()?1:0;working[4]=keep.isChecked()?1:0;working[5]=rightDeadzone.getProgress();working[6]=moveSensitivity.getProgress()+25;working[7]=swap.isChecked()?1:0;working[8]=triggerPress.getProgress()+5;working[9]=Math.min(triggerRelease.getProgress(),working[8]-1);System.arraycopy(working,0,staged,0,working.length);})
+            .setPositiveButton("Done",(d,w)->{working[0]=deadzone.getProgress();working[1]=sensitivity.getProgress()+25;working[2]=invert.isChecked()?1:0;working[3]=hide.isChecked()?1:0;working[4]=keep.isChecked()?1:0;working[5]=rightDeadzone.getProgress();working[6]=moveSensitivity.getProgress()+25;working[7]=padSwap[0]?1:0;working[8]=triggerPress.getProgress()+5;working[9]=Math.min(triggerRelease.getProgress(),working[8]-1);System.arraycopy(working,0,staged,0,working.length);})
             .setNeutralButton("Restore defaults",(d,w)->System.arraycopy(defaults,0,staged,0,staged.length))
             .setNegativeButton("Cancel",null).show();
     }
     static void show(Activity activity, int[] values, int[] defaults, Result result) {
         Context theme = new ContextThemeWrapper(activity, android.R.style.Theme_Material_NoActionBar);
-        int n = 4 + TouchLayout.NAMES.length * 5;
+        int n = 7 + TouchLayout.NAMES.length * 5;
         if (values.length != n * 2 + GamepadBindings.COUNT || defaults.length != n * 2 + GamepadBindings.COUNT) { result.finish(null); return; }
         TouchLayout[] layouts = { new TouchLayout(java.util.Arrays.copyOfRange(values, 0, n), java.util.Arrays.copyOfRange(defaults, 0, n)),
             new TouchLayout(java.util.Arrays.copyOfRange(values, n, n * 2), java.util.Arrays.copyOfRange(defaults, n, n * 2)) };
@@ -169,8 +181,19 @@ final class ControllerLayoutDialog {
         int[] gamepadDefaults=java.util.Arrays.copyOfRange(defaults,n*2,n*2+GamepadBindings.COUNT);
         Button gamepadButton=new Button(theme);gamepadButton.setText("Physical gamepad settings");
         gamepadButton.setOnClickListener(v->showGamepad(theme,gamepad,gamepadDefaults));panel.addView(gamepadButton);
-        Spinner scheme = new Spinner(theme); scheme.setAdapter(new ArrayAdapter<>(theme,android.R.layout.simple_spinner_dropdown_item,new String[]{"Dual analogue", "Swipe / classic"}));
+        Spinner scheme = new Spinner(theme); scheme.setAdapter(new ArrayAdapter<>(theme,android.R.layout.simple_spinner_dropdown_item,new String[]{"Dual analogue: move/turn left, strafe right", "Swipe / classic"}));
         scheme.setSelection(layouts[0].aimScheme); panel.addView(scheme);
+        final boolean[] touchSwap = { layouts[0].swapSticks };
+        Button swap = new Button(theme);
+        Runnable refreshSwap = () -> swap.setText(touchSwap[0]
+            ? "Touch sticks: left strafes / right moves+turns (tap to swap)"
+            : "Touch sticks: left moves+turns / right strafes (tap to swap)");
+        swap.setOnClickListener(v -> { touchSwap[0] = !touchSwap[0]; refreshSwap.run(); });
+        refreshSwap.run(); panel.addView(swap);
+        SeekBar strafeDeadzone = settingSlider(theme, panel, "Strafe stick dead zone", 0, 85, layouts[0].strafeDeadzone);
+        SeekBar strafeSensitivity = settingSlider(theme, panel, "Strafe stick sensitivity", 1, 300, layouts[0].strafeSensitivity);
+        updateSliderLabel(strafeDeadzone, "Strafe stick dead zone", 0);
+        updateSliderLabel(strafeSensitivity, "Strafe stick sensitivity", 1);
         panel.addView(preview);
         TextView selected = new TextView(theme); selected.setText("Tap a control to adjust it"); panel.addView(selected);
         SeekBar global = settingSlider(theme, panel, "Global opacity", 10, 100, layouts[context[0]].globalOpacity);
@@ -225,6 +248,9 @@ final class ControllerLayoutDialog {
         dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             layouts[context[0]].globalOpacity = global.getProgress() + 10;
             layouts[0].aimScheme = scheme.getSelectedItemPosition();
+            layouts[0].swapSticks = touchSwap[0];
+            layouts[0].strafeDeadzone = strafeDeadzone.getProgress();
+            layouts[0].strafeSensitivity = strafeSensitivity.getProgress() + 1;
             boolean valid = preview.validLayout();
             int other = 1 - context[0]; preview.setLayout(layouts[other], other == 1);
             preview.setPreviewSize(layouts[other].globalSize); valid = valid && preview.validLayout();

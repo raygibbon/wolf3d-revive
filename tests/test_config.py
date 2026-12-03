@@ -62,7 +62,10 @@ class ConfigTests(unittest.TestCase):
         self.run_config('migrate');parsed=tomllib.loads(self.path.read_text())['touch']
         self.assertEqual(parsed['style'],'modern')
         self.assertEqual(parsed['aim_scheme'],1)  # Existing profiles retain swipe aim.
-        self.assertEqual((parsed['camera_x'],parsed['camera_y']),(650,640))
+        self.assertEqual((parsed['strafe_x'],parsed['strafe_y']),(650,640))
+        self.assertEqual((parsed['strafe_deadzone'],parsed['strafe_sensitivity']),(15,100))
+        self.assertFalse(parsed['swap_sticks'])
+        self.assertNotIn('camera_x',parsed)
         self.assertEqual(parsed['scale'],120)
         self.assertEqual(parsed['move_x'],175)
         self.assertEqual(parsed['move_scale'],115)
@@ -72,6 +75,15 @@ class ConfigTests(unittest.TestCase):
         s=self.run_config('touch');self.assertEqual(s['touch'],expected)
         self.write('[touch]\nvisibility="bogus"\nstyle="unknown"\nopacity=5\nsize=999\ndeadzone=200\nsensitivity=0\ninvert_horizontal="yes"\nscale=999\nmove_x=2000\nmove_y=-1\nmove_scale=5\n')
         s=self.run_config();self.assertEqual(s['touch'],self.defaults)
+    def test_legacy_camera_control_and_new_tuning_migration(self):
+        self.write('[touch]\ncamera_x=444\ncamera_y=555\ncamera_scale=125\ncamera_opacity=70\ncamera_enabled=false\nstrafe_deadzone=40\nstrafe_sensitivity=175\nswap_sticks=true\n')
+        s=self.run_config();self.assertEqual(s['touch']['controls'][5],[444,555,125])
+        self.run_config('migrate');parsed=tomllib.loads(self.path.read_text())['touch']
+        self.assertEqual((parsed['strafe_x'],parsed['strafe_y'],parsed['strafe_scale'],parsed['strafe_opacity'],parsed['strafe_enabled']),
+                         (444,555,125,70,False))
+        self.assertEqual((parsed['strafe_deadzone'],parsed['strafe_sensitivity'],parsed['swap_sticks']),(40,175,True))
+        self.assertNotIn('camera_x',parsed)
+
     def test_legacy_weapon_control_migration(self):
         self.write('[touch]\nweapon_next_x=333\nweapon_next_y=777\nweapon_next_scale=140\nweapon_prev_x=111\nweapon_prev_y=222\n')
         s=self.run_config();self.assertEqual(s['touch']['controls'][3],[333,777,140])

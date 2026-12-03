@@ -228,14 +228,14 @@ static void TouchTuning(void)
     TouchOverlay_FingerMove(5,0.18f,0.54f);TouchOverlay_Pump();
     CT_VirtualMove(&move);CHECK(move.forward>0.0f && !move.run);
     TouchOverlay_ClearAll();
-    /* Dual sticks remain independent through simultaneous movement, camera,
-       fire, cancellation, and menu transitions. Vertical camera input does
-       not create a gameplay movement axis in the classic engine. */
+    /* Default dual analogue keeps the sticks independent: the left stick moves
+       and turns while the right stick only strafes. Fire and cancellation stay
+       simultaneous, and vertical strafe-stick motion creates no axis. */
     TouchConfig_Defaults(&cfg);cfg.visibility=TOUCH_VISIBILITY_ALWAYS;
     CHECK(TouchConfig_Set(&cfg));TouchOverlay_ClearAll();
     float mx,my,mr,cx,cy,cr,fx,fy,fr;
     CHECK(TouchOverlay_ControlBounds(W3R_TOUCH_MOVE,&mx,&my,&mr));
-    CHECK(TouchOverlay_ControlBounds(W3R_TOUCH_CAMERA,&cx,&cy,&cr));
+    CHECK(TouchOverlay_ControlBounds(W3R_TOUCH_STRAFE,&cx,&cy,&cr));
     CHECK(TouchOverlay_ControlBounds(W3R_TOUCH_FIRE,&fx,&fy,&fr));
     TouchOverlay_FingerDown(20,mx/960.f,my/720.f);
     TouchOverlay_FingerMove(20,(mx+mr*.7f)/960.f,(my-mr*.7f)/720.f);
@@ -243,16 +243,29 @@ static void TouchTuning(void)
     TouchOverlay_FingerMove(21,(cx+cr*.6f)/960.f,cy/720.f);
     TouchOverlay_FingerDown(22,fx/960.f,fy/720.f);TouchOverlay_Pump();
     CT_VirtualMove(&move);CHECK(move.forward>0 && move.strafe>0 && CT_Down(CT_FIRE));
-    CHECK(CT_VirtualTurnCounts(100)>0 && CT_VirtualTurnCounts(100)>0);
+    CHECK(CT_VirtualTurnCounts(100)>0);
     CT_VirtualClearEdges();
     TouchOverlay_FingerUp(21,true);TouchOverlay_Pump();
-    CT_VirtualMove(&move);CHECK(move.forward>0 && move.strafe>0 && CT_Down(CT_FIRE));
-    CHECK(CT_VirtualTurnCounts(100)==0);
+    CT_VirtualMove(&move);CHECK(move.forward>0 && move.strafe==0 && CT_Down(CT_FIRE));
+    CHECK(CT_VirtualTurnCounts(100)>0);
     TouchOverlay_FingerUp(20,false);TouchOverlay_FingerUp(22,false);TouchOverlay_Pump();
     CT_VirtualMove(&move);CHECK(move.forward==0 && move.strafe==0 && !CT_Down(CT_FIRE));
     TouchOverlay_FingerDown(23,cx/960.f,cy/720.f);
     TouchOverlay_FingerMove(23,cx/960.f,(cy-cr*.8f)/720.f);TouchOverlay_Pump();
     CT_VirtualMove(&move);CHECK(move.forward==0 && move.strafe==0 && CT_VirtualTurnCounts(100)==0);
+    /* Swapping exchanges the physical roles and clears any held input. */
+    TouchOverlay_FingerDown(24,mx/960.f,my/720.f);TouchOverlay_Pump();
+    cfg.swap_sticks=true;CHECK(TouchConfig_Set(&cfg));TouchOverlay_Pump();
+    CT_VirtualMove(&move);CHECK(move.forward==0 && move.strafe==0);
+    TouchOverlay_FingerDown(24,mx/960.f,my/720.f);
+    TouchOverlay_FingerMove(24,(mx+mr*.7f)/960.f,my/720.f);TouchOverlay_Pump();
+    CT_VirtualMove(&move);CHECK(move.forward==0 && move.strafe>0);
+    TouchOverlay_FingerDown(25,cx/960.f,cy/720.f);
+    TouchOverlay_FingerMove(25,(cx+cr*.5f)/960.f,(cy-cr*.7f)/720.f);TouchOverlay_Pump();
+    CT_VirtualMove(&move);CHECK(move.forward>0 && move.strafe>0);
+    CHECK(CT_VirtualTurnCounts(100)>0);
+    TouchOverlay_FingerUp(24,false);TouchOverlay_FingerUp(25,false);TouchOverlay_Pump();
+    cfg.swap_sticks=false;CHECK(TouchConfig_Set(&cfg));
     TouchOverlay_SetContext(TOUCH_CONTEXT_MENU);TouchOverlay_Pump();CHECK(CT_VirtualTurnCounts(100)==0);
     TouchOverlay_SetContext(TOUCH_CONTEXT_GAMEPLAY);
     TouchOverlay_ClearAll();cfg=DefaultTouch();CHECK(TouchConfig_Set(&cfg));
@@ -557,6 +570,36 @@ static void GeometryFor(int w,int h)
     touch_config live;TouchConfig_Get(&live);
     CHECK(TouchOverlay_LayoutValid(&live) &&
           live.control[TOUCH_LAYOUT_FIRE].x==current.control[TOUCH_LAYOUT_FIRE].x);
+    /* Disabled and scheme-inactive controls do not reserve touch space, so a
+       deliberate overlap with an inactive control is not a false conflict. */
+    touch_config inactive=current;
+    inactive.control[TOUCH_LAYOUT_FIRE].x=inactive.control[TOUCH_LAYOUT_MOVE].x;
+    inactive.control[TOUCH_LAYOUT_FIRE].y=inactive.control[TOUCH_LAYOUT_MOVE].y;
+    inactive.control[TOUCH_LAYOUT_FIRE].enabled=false;
+    CHECK(TouchOverlay_LayoutValid(&inactive));
+    inactive.control[TOUCH_LAYOUT_FIRE].enabled=true;
+    CHECK(!TouchOverlay_LayoutValid(&inactive));
+    /* Legacy/swipe hides the strafe stick, so its position cannot conflict. */
+    inactive.aim_scheme=1;
+    inactive.control[TOUCH_LAYOUT_STRAFE].x=inactive.control[TOUCH_LAYOUT_FIRE].x;
+    inactive.control[TOUCH_LAYOUT_STRAFE].y=inactive.control[TOUCH_LAYOUT_FIRE].y;
+    inactive.control[TOUCH_LAYOUT_FIRE].enabled=false;
+    CHECK(TouchOverlay_LayoutValid(&inactive));
+    inactive.aim_scheme=0;
+    inactive.control[TOUCH_LAYOUT_FIRE].enabled=true;
+    CHECK(!TouchOverlay_LayoutValid(&inactive));
+    /* Menu validation only reserves D-pad/confirm/back. */
+    touch_config menu=DefaultTouch();menu.aim_scheme=0;
+    menu.control[TOUCH_LAYOUT_WEAPON].x=menu.control[TOUCH_LAYOUT_MOVE].x;
+    menu.control[TOUCH_LAYOUT_WEAPON].y=menu.control[TOUCH_LAYOUT_MOVE].y;
+    menu.control[TOUCH_LAYOUT_STRAFE].x=menu.control[TOUCH_LAYOUT_FIRE].x;
+    menu.control[TOUCH_LAYOUT_STRAFE].y=menu.control[TOUCH_LAYOUT_FIRE].y;
+    CHECK(TouchOverlay_LayoutValidMenu(&menu));
+    menu.control[TOUCH_LAYOUT_USE].x=menu.control[TOUCH_LAYOUT_MOVE].x;
+    menu.control[TOUCH_LAYOUT_USE].y=menu.control[TOUCH_LAYOUT_MOVE].y;
+    CHECK(!TouchOverlay_LayoutValidMenu(&menu));
+    menu.control[TOUCH_LAYOUT_USE].enabled=false;
+    CHECK(TouchOverlay_LayoutValidMenu(&menu));
 }
 static void OverlayGeometry(void)
 {
@@ -965,6 +1008,11 @@ static void Controller(void)
     CHECK(Controller_MapTurn(0.1f,10,false,CONTROLLER_TURN_DEADZONE)==0);
     int partial=Controller_MapTurn(0.5f,10,false,CONTROLLER_TURN_DEADZONE);
     CHECK(partial>0 && partial<90);
+    /* Remapping captures SDL semantic ids, never raw Android keycodes. */
+    CHECK(Controller_GamepadButtonSource(SDL_GAMEPAD_BUTTON_SOUTH)==1);
+    CHECK(Controller_GamepadButtonSource(SDL_GAMEPAD_BUTTON_DPAD_UP)==12);
+    CHECK(Controller_GamepadButtonSource(SDL_GAMEPAD_BUTTON_MISC1)==16);
+    CHECK(Controller_GamepadButtonSource(SDL_GAMEPAD_BUTTON_COUNT)==0);
     CHECK(Controller_Count()==0);
     unsigned weapon=99;CHECK(Controller_ConsumeUI(&weapon)==0 && weapon==0);
     Controller_HandleEvent(NULL);Controller_Pump();Controller_ClearTransientState();
@@ -979,6 +1027,14 @@ static void Controller(void)
     SDL_JoystickID id=SDL_AttachVirtualJoystick(&desc);CHECK(id!=0);
     SDL_Joystick *stick=SDL_OpenJoystick(id);CHECK(stick);
     Controller_Init();CHECK(Controller_Count()==1 && CT_GamepadConnected());
+    Controller_CaptureStart();CHECK(Controller_CaptureSource()==0);
+    CHECK(SDL_SetJoystickVirtualButton(stick,SDL_GAMEPAD_BUTTON_DPAD_UP,true));
+    SDL_UpdateJoysticks();
+    SDL_Event captured;while(SDL_PollEvent(&captured)) Controller_HandleEvent(&captured);
+    CHECK(Controller_CaptureSource()==12);
+    CHECK(SDL_SetJoystickVirtualButton(stick,SDL_GAMEPAD_BUTTON_DPAD_UP,false));
+    SDL_UpdateJoysticks();while(SDL_PollEvent(&captured)) Controller_HandleEvent(&captured);
+    Controller_CaptureStop();CHECK(Controller_CaptureSource()==0);
     CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,32767));
     CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_LEFTY,-25000));
     SDL_UpdateJoysticks();Controller_SetGameplay(false);Controller_Pump();
@@ -1034,6 +1090,25 @@ static void Controller(void)
     CHECK(SDL_SetJoystickVirtualButton(stick,SDL_GAMEPAD_BUTTON_WEST,true));SDL_UpdateJoysticks();Controller_Pump();
     CHECK(Controller_ConsumeUI(NULL)&W3R_UI_CONFIRM);CHECK(!CT_Down(CT_USE));
     CHECK(SDL_SetJoystickVirtualButton(stick,SDL_GAMEPAD_BUTTON_WEST,false));SDL_UpdateJoysticks();Controller_Pump();
+    /* Re-arm gameplay after the menu-context check, then verify the swap. */
+    Controller_SetGameplay(true);SDL_UpdateJoysticks();Controller_Pump();
+    /* Swapping takes the turn axis from the left stick and strafe from the
+       right, while forward/back remains on the left stick's vertical axis. */
+    ct_gamepad_config swapped=old_pad;swapped.swap_sticks=false;CHECK(CT_GamepadSet(&swapped));
+    CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_LEFTX,16384));
+    CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_LEFTY,-20000));
+    CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_RIGHTX,16384));
+    SDL_UpdateJoysticks();Controller_Pump();CT_VirtualMove(&move);
+    CHECK(move.forward>0.0f && move.strafe>0.0f && CT_MouseTurn()>0);
+    swapped.swap_sticks=true;CHECK(CT_GamepadSet(&swapped));
+    CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_LEFTX,-16384));
+    CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_RIGHTX,16384));
+    SDL_UpdateJoysticks();Controller_Pump();CT_VirtualMove(&move);
+    CHECK(move.forward>0.0f && move.strafe>0.0f && CT_MouseTurn()<0);
+    CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_LEFTX,0));
+    CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_LEFTY,0));
+    CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_RIGHTX,0));
+    SDL_UpdateJoysticks();Controller_Pump();
     CHECK(CT_GamepadSet(&old_pad));CT_VirtualClearEdges();
     Controller_Shutdown();CHECK(!CT_GamepadConnected());SDL_CloseJoystick(stick);CHECK(SDL_DetachVirtualJoystick(id));
     SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
@@ -1111,6 +1186,14 @@ static void ControllerSetup(const char *dir)
     CHECK(unchanged.control[0].x==321 && unchanged.control[1].opacity==62 && !unchanged.control[2].enabled);
     TouchConfig_Get(&unchanged);
     CHECK(unchanged.control[0].x==initial_game.control[0].x);
+    /* A conflicting menu layout is rejected transactionally even when the
+       gameplay layout is valid; live menu geometry stays untouched. */
+    ControllerConfig_Begin(&edit);
+    edit.menu.control[1].x=edit.menu.control[0].x;
+    edit.menu.control[1].y=edit.menu.control[0].y;
+    CHECK(!ControllerConfig_Commit(&edit));
+    TouchConfig_GetMenu(&unchanged);
+    CHECK(unchanged.control[0].x==321);
     ControllerConfig_Begin(&edit);edit.menu=initial_menu;CHECK(ControllerConfig_Commit(&edit));
 
     /* Hiding menu navigation leaves a touch recovery button. It restores the
@@ -1221,11 +1304,18 @@ static void ControllerSetup(const char *dir)
     CHECK(ControllerUI_Page()==CONTROLLER_UI_ROOT && ControllerUI_RowCount()==8);
     CHECK(!ControllerUI_TestSelect(8) && ControllerUI_TestSelect(2));
     CHECK(ControllerUI_TestAdjust(1));
-    CHECK(ControllerUI_Page()==CONTROLLER_UI_TOUCH && ControllerUI_RowCount()==12);
+    CHECK(ControllerUI_Page()==CONTROLLER_UI_TOUCH && ControllerUI_RowCount()==15);
     CHECK(ControllerUI_SelectedRow()==0);
     TouchConfig_Get(&live);unsigned before=live.opacity;
     CHECK(ControllerUI_TestAdjust(1));TouchConfig_Get(&live);
     CHECK(live.opacity==(before<100U?before+5U:100U));
+    /* Physical page exposes the strafe/turn swap directly. */
+    ControllerUI_TestSetPage(CONTROLLER_UI_ROOT);
+    CHECK(ControllerUI_TestSelect(4) && ControllerUI_TestAdjust(1));
+    CHECK(ControllerUI_Page()==CONTROLLER_UI_PAD && ControllerUI_RowCount()==7);
+    CT_GamepadGet(&pad);bool pad_swap=pad.swap_sticks;
+    CHECK(ControllerUI_TestSelect(5) && ControllerUI_TestAdjust(1));
+    CT_GamepadGet(&pad);CHECK(pad.swap_sticks!=pad_swap);
     /* Return to the root page; the layout editor is the root's fourth row. */
     ControllerUI_TestSetPage(CONTROLLER_UI_ROOT);
     CHECK(ControllerUI_TestSelect(3) && ControllerUI_TestAdjust(1));

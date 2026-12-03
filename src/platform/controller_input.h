@@ -20,4 +20,12 @@ void Controller_ClearTransientState(void);
 void Controller_SetGameplay(bool enabled);
 /* Weapon index is returned separately: 0 means no direct weapon edge. */
 unsigned Controller_ConsumeUI(unsigned *weapon);
+/* Android remapping uses SDL's semantic gamepad mapping instead of assuming
+   Android keycodes. Capture records the first semantic button or trigger
+   pressed on the active pad; zero means no input yet. */
+void Controller_CaptureStart(void);
+void Controller_CaptureStop(void);
+int Controller_CaptureSource(void);
+/* Pure mapping from an SDL semantic button to the shared 1-based source id. */
+int Controller_GamepadButtonSource(unsigned button);
 #endif
