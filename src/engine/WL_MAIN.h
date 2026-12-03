@@ -20,6 +20,7 @@ bool DemoLoopIntro(uint64_t ticks);
 bool DemoLoopSignon(const char *path,uint64_t ticks);
 bool DemoLoop(uint64_t ticks);
 ui_state DemoLoopState(void);
+bool DemoLoopTextInput(void);
 void DemoLoopPrepareExit(void);
 bool DemoLoopStartGame(uint64_t ticks);
 bool GameInstallAuthoredLevel(const wl_level *level);

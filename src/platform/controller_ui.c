@@ -703,8 +703,8 @@ static void DrawRows(SDL_Renderer *renderer,const panel_geometry *g,int count)
 }
 static void DrawLayout(SDL_Renderer *renderer,const panel_geometry *g)
 {
-    static const char *const game_names[]={"MOVE","FIRE","USE","WEAPON","MENU"};
-    static const char *const menu_names[]={"D PAD","CONFIRM","BACK","",""};
+    static const char *const game_names[]={"MOVE","FIRE","USE","WEAPON","MENU","CAMERA"};
+    static const char *const menu_names[]={"D PAD","CONFIRM","BACK","","",""};
     const char *const *names=layout_menu?menu_names:game_names;
     touch_config touch;LayoutGet(&touch);
     SDL_SetRenderDrawColor(renderer,0,0,0,120);

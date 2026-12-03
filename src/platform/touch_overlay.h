@@ -34,7 +34,7 @@ int TouchOverlay_Context(void);
    Swipe-to-turn is an intentional gesture surface, never a visible control. */
 enum {
     W3R_TOUCH_MOVE=1,W3R_TOUCH_FIRE,W3R_TOUCH_USE,
-    W3R_TOUCH_WEAPON,W3R_TOUCH_MENU
+    W3R_TOUCH_WEAPON,W3R_TOUCH_MENU,W3R_TOUCH_CAMERA
 };
 
 void TouchOverlay_SetLayout(int window_w,int window_h,int safe_x,int safe_y,int safe_w,int safe_h);

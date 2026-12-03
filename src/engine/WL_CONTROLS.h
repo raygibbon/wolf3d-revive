@@ -29,7 +29,7 @@ typedef enum { TOUCH_VISIBILITY_AUTOMATIC=0, TOUCH_VISIBILITY_ALWAYS=1, TOUCH_VI
    preset and physical gamepad mappings. */
 typedef enum { TOUCH_STYLE_CLASSIC=0, TOUCH_STYLE_MODERN=1 } touch_style;
 enum { TOUCH_LAYOUT_MOVE,TOUCH_LAYOUT_FIRE,TOUCH_LAYOUT_USE,
-       TOUCH_LAYOUT_WEAPON,TOUCH_LAYOUT_MENU,TOUCH_LAYOUT_COUNT };
+       TOUCH_LAYOUT_WEAPON,TOUCH_LAYOUT_MENU,TOUCH_LAYOUT_CAMERA,TOUCH_LAYOUT_COUNT };
 typedef struct { unsigned x,y,scale,opacity; bool enabled; } touch_control_layout;
 typedef struct {
     unsigned visibility,style,opacity,size,deadzone,sensitivity;
@@ -40,6 +40,7 @@ typedef struct {
     unsigned aim_side;  /* 0 right, 1 left */
     unsigned run_mode;  /* 0 auto, 1 always run, 2 always walk */
     bool floating;
+    unsigned aim_scheme; /* 0 dual stick, 1 legacy */
     touch_control_layout control[TOUCH_LAYOUT_COUNT];
 } touch_config;
 void TouchConfig_Defaults(touch_config *config);
@@ -124,13 +125,27 @@ typedef struct {
 /* Physical gamepad interpretation. Independent of the keyboard preset and of
    the touchscreen style, so a controller can be tuned without changing the
    desktop mouse/keyboard feel. */
+/* Normalised gamepad source: 0 unbound, 1..26 SDL semantic button + 1,
+   27 left trigger, 28 right trigger. Separate arrays prevent context leaks. */
+enum { CT_PAD_FORWARD,CT_PAD_BACKWARD,CT_PAD_STRAFE_LEFT,CT_PAD_STRAFE_RIGHT,
+       CT_PAD_FIRE,CT_PAD_USE,CT_PAD_RUN,CT_PAD_WEAPON_PREV,CT_PAD_WEAPON_NEXT,
+       CT_PAD_OPEN_MENU,CT_PAD_GAME_ACTIONS };
+enum { CT_PAD_MENU_UP,CT_PAD_MENU_DOWN,CT_PAD_MENU_LEFT,CT_PAD_MENU_RIGHT,
+       CT_PAD_MENU_CONFIRM,CT_PAD_MENU_BACK,CT_PAD_MENU_PAUSE,CT_PAD_MENU_ACTIONS };
+enum { CT_PAD_SOURCE_LEFT_TRIGGER=27,CT_PAD_SOURCE_RIGHT_TRIGGER=28,CT_PAD_SOURCE_MAX=28 };
 typedef struct {
     unsigned deadzone;    /* percent, 0..85 */
     unsigned sensitivity; /* percent, 25..300 */
     bool invert;
     bool auto_hide;       /* automatic mode hides touch controls when a pad is connected */
     bool manual_override; /* keep the touch overlay even with a pad connected */
+    unsigned game_binding[CT_PAD_GAME_ACTIONS],menu_binding[CT_PAD_MENU_ACTIONS];
+    unsigned right_deadzone,move_sensitivity,trigger_press,trigger_release;
+    bool swap_sticks;
 } ct_gamepad_config;
+/* Connection status is supplied by the platform adapter, not a user setting. */
+void CT_GamepadSetConnected(bool connected);
+bool CT_GamepadConnected(void);
 void CT_GamepadDefaults(ct_gamepad_config *config);
 void CT_GamepadGet(ct_gamepad_config *config);
 bool CT_GamepadSet(const ct_gamepad_config *config);

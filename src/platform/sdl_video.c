@@ -11,6 +11,7 @@
 #include "engine/ID_TIME.h"
 #include "engine/WL_CONTROLS.h"
 #include "engine/ID_VL.h"
+#include "engine/ID_IN.h"
 #include "engine/WL_RENDER.h"
 #include "engine/WL_MAIN.h"
 #include "engine/WL_SAVE.h"
@@ -29,6 +30,32 @@
 #include <string.h>
 
 static SDL_Window *window;
+#ifdef __ANDROID__
+static bool android_text_input;
+static void UpdateAndroidTextInput(void)
+{
+    bool wanted=window && DemoLoopTextInput();
+    if(wanted && android_text_input && !SDL_TextInputActive(window) && IN_SDLFocused()) {
+        /* Android Back can dismiss the IME without a key event. Treat that as
+           cancellation so the editor cannot become trapped without controls. */
+        IN_MenuKeyEvent(sc_Escape,true);IN_MenuKeyEvent(sc_Escape,false);
+        android_text_input=false;
+        return;
+    }
+    if(wanted==android_text_input) return;
+    VirtualInput_Clear();
+    if(wanted) {
+        /* Return must reach the save editor; SDL can otherwise consume it
+           solely to hide the IME when the global hint is set. */
+        (void)SDL_SetHint(SDL_HINT_RETURN_KEY_HIDES_IME,"0");
+        if(SDL_StartTextInput(window)) android_text_input=true;
+        else SDL_Log("Cannot start Android text input: %s",SDL_GetError());
+    } else {
+        if(window) (void)SDL_StopTextInput(window);
+        android_text_input=false;
+    }
+}
+#endif
 static const game_context_t *vl_active_context = NULL;
 static SDL_Renderer *renderer;
 static SDL_Texture *texture;
@@ -170,6 +197,9 @@ static bool GameplayPresentation(void)
 static int PresentationContext(void)
 {
     ui_state state=DemoLoopState();
+#ifdef __ANDROID__
+    if(DemoLoopTextInput()) return TOUCH_CONTEXT_INFORMATIONAL;
+#endif
     if(GameplayPresentation()) return WL_WorkshopEnabled()?TOUCH_CONTEXT_WORKSHOP:TOUCH_CONTEXT_GAMEPLAY;
     /* Startup artwork still needs navigation for touch-only players. */
     if(state==UI_RATING || state==UI_TITLE) return TOUCH_CONTEXT_MENU;
@@ -422,6 +452,10 @@ const char *VL_Error(void) { return SDL_GetError(); }
 
 void VL_Shutdown(void)
 {
+#ifdef __ANDROID__
+    if(android_text_input && window) (void)SDL_StopTextInput(window);
+    android_text_input=false;
+#endif
     ControllerUI_Shutdown();
     VirtualInput_Shutdown();
     TouchTracker_Reset();
@@ -776,6 +810,9 @@ static void ResetRenderTargets(void)
 
 bool VL_PollQuit(void)
 {
+#ifdef __ANDROID__
+    UpdateAndroidTextInput();
+#endif
     SyncCapture();
     TouchOverlay_SetContext(PresentationContext());
 #if defined(__ANDROID__) || defined(WOLF3D_TOUCH_COMPOSITION_TEST)
@@ -839,6 +876,18 @@ bool VL_PollQuit(void)
             }
         }
 #ifdef __ANDROID__
+        else if(DemoLoopTextInput()) {
+            /* IMEs deliver committed text separately from physical key
+               scancodes. Never send these keys to gameplay bindings. */
+            if(event.type==SDL_EVENT_TEXT_INPUT) IN_QueueText(event.text.text);
+            else if(event.type==SDL_EVENT_KEY_DOWN) {
+                unsigned scan=IN_MapSDLScancode((unsigned)event.key.scancode);
+                if(scan==sc_Enter || scan==sc_Escape || scan==0x0e || scan==0x53 ||
+                   scan==0x47 || scan==0x4f || scan==sc_LeftArrow || scan==sc_RightArrow) {
+                    IN_MenuKeyEvent(scan,true);IN_MenuKeyEvent(scan,false);
+                }
+            }
+        }
         else if (event.type == SDL_EVENT_FINGER_DOWN || event.type == SDL_EVENT_FINGER_MOTION ||
                  event.type == SDL_EVENT_FINGER_UP || event.type == SDL_EVENT_FINGER_CANCELED)
             HandleFinger(&event);
@@ -866,7 +915,7 @@ bool VL_PollQuit(void)
 
     }
 #ifdef __ANDROID__
-    if(!ControllerUI_Active()) ConsumeMenuTap();
+    if(!ControllerUI_Active() && !DemoLoopTextInput()) ConsumeMenuTap();
 #endif
     SyncCapture();return quit;
 }

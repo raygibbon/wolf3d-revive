@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
 #include "save_file.h"
 #include <errno.h>
 #include <string.h>
 #include <stdint.h>
+#include <stdatomic.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #ifdef _WIN32
@@ -23,6 +24,9 @@ bool SaveFile_Missing(const char *path)
 }
 #else
 #include <unistd.h>
+#if defined(__ANDROID__) || defined(W3R_TEST_ANDROID_RENAME)
+#include <sys/syscall.h>
+#endif
 FILE *SaveFile_Open(const char *path) { return fopen(path,"rb"); }
 bool SaveFile_Missing(const char *path) { struct stat st;return lstat(path,&st)!=0 && errno==ENOENT; }
 #endif
@@ -36,7 +40,7 @@ static bool Fail(unsigned operation) { (void)operation;return false; }
 bool SaveFile_WriteAtomic(const char *path,const void *bytes,size_t length,bool overwrite)
 {
     if(Fail(1)) return false;
-    static unsigned sequence;
+    static _Atomic unsigned sequence;
     char temp[4096];int fd=-1;
     for(unsigned attempt=0;attempt<100;++attempt) {
 #ifdef _WIN32
@@ -101,7 +105,14 @@ bool SaveFile_WriteAtomic(const char *path,const void *bytes,size_t length,bool 
     if(ok) {
         /* link() supplies atomic create-if-absent when overwrite was not
            approved, including a competing writer appearing after inspection. */
-        ok=overwrite ? rename(temp,path)==0 : link(temp,path)==0;
+        if(overwrite) ok=rename(temp,path)==0;
+#if defined(__ANDROID__) || defined(W3R_TEST_ANDROID_RENAME)
+        /* Android's app sandbox denies hard links even in private storage.
+           Linux renameat2 preserves create-if-absent atomicity without one. */
+        else ok=syscall(SYS_renameat2,AT_FDCWD,temp,AT_FDCWD,path,1U)==0;
+#else
+        else ok=link(temp,path)==0;
+#endif
     }
     (void)unlink(temp);
     if(ok) {

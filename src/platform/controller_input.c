@@ -16,7 +16,8 @@ static unsigned count;
 static SDL_JoystickID active_id;
 static SDL_Gamepad *active_pad;
 static unsigned pending_ui,pending_weapon;
-static bool previous_button[SDL_GAMEPAD_BUTTON_COUNT];
+static bool previous_game[CT_PAD_GAME_ACTIONS],previous_menu[CT_PAD_MENU_ACTIONS];
+static bool trigger_left,trigger_right,previous_back_alias;
 static bool initialized;
 static bool gameplay_enabled,gameplay_armed;
 
@@ -29,7 +30,7 @@ int Controller_MapTurn(float x,unsigned sensitivity,bool invert,float deadzone)
 {
     if(x>1.0f) x=1.0f;
     if(x< -1.0f) x= -1.0f;
-    if(!(deadzone>0.0f && deadzone<1.0f)) deadzone=CONTROLLER_TURN_DEADZONE;
+    if(!(deadzone>=0.0f && deadzone<1.0f)) deadzone=CONTROLLER_TURN_DEADZONE;
     float magnitude=fabsf(x);
     if(magnitude<=deadzone) return 0;
     /* Rescale the live range so a calibrated stick still reaches full rate. */
@@ -43,13 +44,22 @@ static void ClearPending(void)
     pending_ui=pending_weapon=0;
     CT_VirtualClear(1);
 }
+/* Sources use stable SDL semantic buttons, not device-specific raw indices. */
+static bool SourceDown(unsigned source)
+{
+    if(!active_pad || !source) return false;
+    if(source==CT_PAD_SOURCE_LEFT_TRIGGER) return trigger_left;
+    if(source==CT_PAD_SOURCE_RIGHT_TRIGGER) return trigger_right;
+    return source<=SDL_GAMEPAD_BUTTON_COUNT && SDL_GetGamepadButton(active_pad,(SDL_GamepadButton)(source-1));
+}
 static void SyncHistory(void)
 {
-    if(active_pad)
-        for(unsigned i=0;i<SDL_GAMEPAD_BUTTON_COUNT;++i)
-            previous_button[i]=SDL_GetGamepadButton(active_pad,(SDL_GamepadButton)i);
-    else
-        memset(previous_button,0,sizeof(previous_button));
+    ct_gamepad_config cfg;CT_GamepadGet(&cfg);
+    trigger_left=active_pad && SDL_GetGamepadAxis(active_pad,SDL_GAMEPAD_AXIS_LEFT_TRIGGER)>8192;
+    trigger_right=active_pad && SDL_GetGamepadAxis(active_pad,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)>8192;
+    for(unsigned i=0;i<CT_PAD_GAME_ACTIONS;++i) previous_game[i]=SourceDown(cfg.game_binding[i]);
+    for(unsigned i=0;i<CT_PAD_MENU_ACTIONS;++i) previous_menu[i]=SourceDown(cfg.menu_binding[i]);
+    previous_back_alias=SourceDown(5);
 }
 void Controller_ClearTransientState(void)
 {
@@ -76,6 +86,7 @@ static void Refresh(void)
         gameplay_armed=false;Controller_ClearTransientState();
     }
     TouchOverlay_SetControllerCount(count);
+    CT_GamepadSetConnected(count>0);
 }
 static void Add(SDL_JoystickID id)
 {
@@ -116,8 +127,9 @@ void Controller_Shutdown(void)
     if(!initialized) return;
     for(unsigned i=0;i<count;++i) SDL_CloseGamepad(pads[i].pad);
     memset(pads,0,sizeof(pads));count=0;active_pad=NULL;active_id=0;
-    ClearPending();memset(previous_button,0,sizeof(previous_button));
-    TouchOverlay_SetControllerCount(0);
+    ClearPending();memset(previous_game,0,sizeof(previous_game));memset(previous_menu,0,sizeof(previous_menu));
+    trigger_left=trigger_right=false;
+    TouchOverlay_SetControllerCount(0);CT_GamepadSetConnected(false);
     SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
     initialized=false;
     gameplay_enabled=false;gameplay_armed=false;
@@ -138,11 +150,11 @@ unsigned Controller_ConsumeUI(unsigned *weapon)
     pending_weapon=0;
     return result;
 }
-static void Edge(SDL_GamepadButton button,unsigned flag)
+static void EdgeAction(unsigned source,bool *previous,unsigned flag,bool allowed)
 {
-    bool down=SDL_GetGamepadButton(active_pad,button);
-    if(down && !previous_button[button]) pending_ui|=flag;
-    previous_button[button]=down;
+    bool down=SourceDown(source);
+    if(allowed && down && !*previous) pending_ui|=flag;
+    *previous=down;
 }
 void Controller_Pump(void)
 {
@@ -155,45 +167,42 @@ void Controller_Pump(void)
         bool neutral=true;
         for(int axis=SDL_GAMEPAD_AXIS_LEFTX;axis<=SDL_GAMEPAD_AXIS_RIGHTY;++axis)
             if(abs((int)SDL_GetGamepadAxis(active_pad,(SDL_GamepadAxis)axis))>6000) neutral=false;
-        if(SDL_GetGamepadAxis(active_pad,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)>8192 ||
-           SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_SOUTH) ||
-           SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_LEFT_STICK) ||
-           SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_DPAD_UP) ||
-           SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_DPAD_DOWN) ||
-           SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_DPAD_LEFT) ||
-           SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) neutral=false;
+        for(int axis=SDL_GAMEPAD_AXIS_LEFT_TRIGGER;axis<=SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;++axis)
+            if(SDL_GetGamepadAxis(active_pad,(SDL_GamepadAxis)axis)>8192) neutral=false;
+        for(int button=0;button<SDL_GAMEPAD_BUTTON_COUNT;++button)
+            if(SDL_GetGamepadButton(active_pad,(SDL_GamepadButton)button)) neutral=false;
         if(neutral) gameplay_armed=true;
     }
     state.deadzone=(float)cfg.deadzone/100.0f;
+    if(state.deadzone==0.0f) state.deadzone=0.000001f;
     if(!(state.deadzone>0.0f && state.deadzone<0.95f)) state.deadzone=CT_VDEADZONE;
-    float lx=(float)SDL_GetGamepadAxis(active_pad,SDL_GAMEPAD_AXIS_LEFTX)/32767.0f;
-    float ly=(float)SDL_GetGamepadAxis(active_pad,SDL_GAMEPAD_AXIS_LEFTY)/32767.0f;
-    Controller_MapStick(lx,-ly,&state.move_x,&state.move_y);
-    /* D-pad directions are digital buttons; only the stick axes are analogue.
-       Keeping them separate prevents a d-pad from being scaled by dead zone. */
-    if(SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_DPAD_UP)) state.buttons|=CT_VFORWARD;
-    if(SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_DPAD_DOWN)) state.buttons|=CT_VBACK;
-    if(SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_DPAD_LEFT)) state.buttons|=CT_VSTRAFE_LEFT;
-    if(SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) state.buttons|=CT_VSTRAFE_RIGHT;
+    float lx=(float)SDL_GetGamepadAxis(active_pad,cfg.swap_sticks?SDL_GAMEPAD_AXIS_RIGHTX:SDL_GAMEPAD_AXIS_LEFTX)/32767.0f;
+    float ly=(float)SDL_GetGamepadAxis(active_pad,cfg.swap_sticks?SDL_GAMEPAD_AXIS_RIGHTY:SDL_GAMEPAD_AXIS_LEFTY)/32767.0f;
+    Controller_MapStick(lx*(float)cfg.move_sensitivity/100.f,-ly*(float)cfg.move_sensitivity/100.f,&state.move_x,&state.move_y);
+    float left_trigger=(float)SDL_GetGamepadAxis(active_pad,SDL_GAMEPAD_AXIS_LEFT_TRIGGER)/32767.0f;
+    float right_trigger=(float)SDL_GetGamepadAxis(active_pad,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)/32767.0f;
+    if(trigger_left ? left_trigger<=(float)cfg.trigger_release/100.f : left_trigger>(float)cfg.trigger_press/100.f) trigger_left=!trigger_left;
+    if(trigger_right ? right_trigger<=(float)cfg.trigger_release/100.f : right_trigger>(float)cfg.trigger_press/100.f) trigger_right=!trigger_right;
+    static const unsigned bits[]={CT_VFORWARD,CT_VBACK,CT_VSTRAFE_LEFT,CT_VSTRAFE_RIGHT,CT_VFIRE,CT_VUSE,CT_VRUN};
+    for(unsigned i=0;i<sizeof(bits)/sizeof(bits[0]);++i)
+        if(SourceDown(cfg.game_binding[i])) state.buttons|=bits[i];
     unsigned turn_sensitivity=cfg.sensitivity/10U;
     if(!turn_sensitivity) turn_sensitivity=1U;
-    state.turn=Controller_MapTurn((float)SDL_GetGamepadAxis(active_pad,SDL_GAMEPAD_AXIS_RIGHTX)/32767.0f,
+    state.turn=Controller_MapTurn((float)SDL_GetGamepadAxis(active_pad,cfg.swap_sticks?SDL_GAMEPAD_AXIS_LEFTX:SDL_GAMEPAD_AXIS_RIGHTX)/32767.0f,
                                    turn_sensitivity,cfg.invert,
-                                   (float)cfg.deadzone/100.0f);
-    if((float)SDL_GetGamepadAxis(active_pad,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)/32767.0f>0.25f) state.buttons|=CT_VFIRE;
-    if(SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_SOUTH)) state.buttons|=CT_VUSE;
-    if(SDL_GetGamepadButton(active_pad,SDL_GAMEPAD_BUTTON_LEFT_STICK)) state.buttons|=CT_VRUN;
+                                   (float)cfg.right_deadzone/100.0f);
     if(gameplay_enabled && gameplay_armed) CT_VirtualSet(1,&state);
     else CT_VirtualClear(1);
-    Edge(SDL_GAMEPAD_BUTTON_DPAD_UP,W3R_UI_UP);
-    Edge(SDL_GAMEPAD_BUTTON_DPAD_DOWN,W3R_UI_DOWN);
-    Edge(SDL_GAMEPAD_BUTTON_DPAD_LEFT,W3R_UI_LEFT);
-    Edge(SDL_GAMEPAD_BUTTON_DPAD_RIGHT,W3R_UI_RIGHT);
-    Edge(SDL_GAMEPAD_BUTTON_SOUTH,W3R_UI_CONFIRM);
-    Edge(SDL_GAMEPAD_BUTTON_EAST,W3R_UI_BACK);
-    Edge(SDL_GAMEPAD_BUTTON_START,W3R_UI_MENU);
-    Edge(SDL_GAMEPAD_BUTTON_BACK,W3R_UI_MENU);
-    /* Shoulders cycle owned weapons through gameplay rules, not fixed slots. */
-    Edge(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,W3R_UI_WEAPON_PREV);
-    Edge(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,W3R_UI_WEAPON_NEXT);
+    for(unsigned i=0;i<7;++i) previous_game[i]=SourceDown(cfg.game_binding[i]);
+    EdgeAction(cfg.game_binding[CT_PAD_WEAPON_PREV],&previous_game[CT_PAD_WEAPON_PREV],W3R_UI_WEAPON_PREV,gameplay_enabled && gameplay_armed);
+    EdgeAction(cfg.game_binding[CT_PAD_WEAPON_NEXT],&previous_game[CT_PAD_WEAPON_NEXT],W3R_UI_WEAPON_NEXT,gameplay_enabled && gameplay_armed);
+    EdgeAction(cfg.game_binding[CT_PAD_OPEN_MENU],&previous_game[CT_PAD_OPEN_MENU],W3R_UI_MENU,gameplay_enabled && gameplay_armed);
+    /* Preserve the legacy Select/Back shortcut unless the user assigns it. */
+    bool back_assigned=false;
+    for(unsigned i=0;i<CT_PAD_GAME_ACTIONS;++i) if(cfg.game_binding[i]==5) back_assigned=true;
+    EdgeAction(5,&previous_back_alias,W3R_UI_MENU,gameplay_enabled && gameplay_armed && !back_assigned && cfg.game_binding[CT_PAD_OPEN_MENU]==7);
+    static const unsigned menu_flags[]={W3R_UI_UP,W3R_UI_DOWN,W3R_UI_LEFT,W3R_UI_RIGHT,W3R_UI_CONFIRM,W3R_UI_BACK,W3R_UI_MENU};
+    for(unsigned i=0;i<CT_PAD_MENU_ACTIONS;++i)
+        EdgeAction(cfg.menu_binding[i],&previous_menu[i],menu_flags[i],!gameplay_enabled);
+
 }

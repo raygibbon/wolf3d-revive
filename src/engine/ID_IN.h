@@ -19,5 +19,8 @@ bool IN_AnyPressed(void);
 void IN_AckEvent(void); /* Fresh mouse press outside relative gameplay. */
 char IN_ScanASCII(unsigned scan);
 char IN_NextASCII(void);
+/* UTF-8 supplied by a platform text service; the original font supports the
+   printable ASCII subset. Unsupported bytes are ignored. */
+void IN_QueueText(const char *text);
 bool IN_PressPending(unsigned scan);
 #endif

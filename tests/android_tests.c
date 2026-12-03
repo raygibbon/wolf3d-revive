@@ -199,7 +199,7 @@ static void ImportTests(const char *root)
 
 static touch_config DefaultTouch(void)
 {
-    touch_config config;TouchConfig_Defaults(&config);return config;
+    touch_config config;TouchConfig_Defaults(&config);config.aim_scheme=1;return config;
 }
 static bool MovingForward(void)
 {
@@ -227,6 +227,34 @@ static void TouchTuning(void)
     CT_VirtualMove(&move);CHECK(move.forward==0.0f && move.strafe==0.0f);
     TouchOverlay_FingerMove(5,0.18f,0.54f);TouchOverlay_Pump();
     CT_VirtualMove(&move);CHECK(move.forward>0.0f && !move.run);
+    TouchOverlay_ClearAll();
+    /* Dual sticks remain independent through simultaneous movement, camera,
+       fire, cancellation, and menu transitions. Vertical camera input does
+       not create a gameplay movement axis in the classic engine. */
+    TouchConfig_Defaults(&cfg);cfg.visibility=TOUCH_VISIBILITY_ALWAYS;
+    CHECK(TouchConfig_Set(&cfg));TouchOverlay_ClearAll();
+    float mx,my,mr,cx,cy,cr,fx,fy,fr;
+    CHECK(TouchOverlay_ControlBounds(W3R_TOUCH_MOVE,&mx,&my,&mr));
+    CHECK(TouchOverlay_ControlBounds(W3R_TOUCH_CAMERA,&cx,&cy,&cr));
+    CHECK(TouchOverlay_ControlBounds(W3R_TOUCH_FIRE,&fx,&fy,&fr));
+    TouchOverlay_FingerDown(20,mx/960.f,my/720.f);
+    TouchOverlay_FingerMove(20,(mx+mr*.7f)/960.f,(my-mr*.7f)/720.f);
+    TouchOverlay_FingerDown(21,cx/960.f,cy/720.f);
+    TouchOverlay_FingerMove(21,(cx+cr*.6f)/960.f,cy/720.f);
+    TouchOverlay_FingerDown(22,fx/960.f,fy/720.f);TouchOverlay_Pump();
+    CT_VirtualMove(&move);CHECK(move.forward>0 && move.strafe>0 && CT_Down(CT_FIRE));
+    CHECK(CT_VirtualTurnCounts(100)>0 && CT_VirtualTurnCounts(100)>0);
+    CT_VirtualClearEdges();
+    TouchOverlay_FingerUp(21,true);TouchOverlay_Pump();
+    CT_VirtualMove(&move);CHECK(move.forward>0 && move.strafe>0 && CT_Down(CT_FIRE));
+    CHECK(CT_VirtualTurnCounts(100)==0);
+    TouchOverlay_FingerUp(20,false);TouchOverlay_FingerUp(22,false);TouchOverlay_Pump();
+    CT_VirtualMove(&move);CHECK(move.forward==0 && move.strafe==0 && !CT_Down(CT_FIRE));
+    TouchOverlay_FingerDown(23,cx/960.f,cy/720.f);
+    TouchOverlay_FingerMove(23,cx/960.f,(cy-cr*.8f)/720.f);TouchOverlay_Pump();
+    CT_VirtualMove(&move);CHECK(move.forward==0 && move.strafe==0 && CT_VirtualTurnCounts(100)==0);
+    TouchOverlay_SetContext(TOUCH_CONTEXT_MENU);TouchOverlay_Pump();CHECK(CT_VirtualTurnCounts(100)==0);
+    TouchOverlay_SetContext(TOUCH_CONTEXT_GAMEPLAY);
     TouchOverlay_ClearAll();cfg=DefaultTouch();CHECK(TouchConfig_Set(&cfg));
 }
 static bool TapControl(w3r_finger_id finger,int role)
@@ -509,7 +537,7 @@ static void GeometryFor(int w,int h)
     touch_config current;TouchConfig_Get(&current);
     CHECK(current.scale==160 && TouchOverlay_LayoutValid(&current));
     static const int roles[]={W3R_TOUCH_MOVE,W3R_TOUCH_FIRE,W3R_TOUCH_USE,
-        W3R_TOUCH_WEAPON,W3R_TOUCH_MENU};
+        W3R_TOUCH_WEAPON,W3R_TOUCH_MENU,W3R_TOUCH_CAMERA};
     float x[TOUCH_LAYOUT_COUNT],y[TOUCH_LAYOUT_COUNT],r[TOUCH_LAYOUT_COUNT];
     for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) {
         CHECK(TouchOverlay_ControlBounds(roles[i],&x[i],&y[i],&r[i]));
@@ -950,7 +978,7 @@ static void Controller(void)
     desc.button_mask=(1U<<SDL_GAMEPAD_BUTTON_COUNT)-1U;
     SDL_JoystickID id=SDL_AttachVirtualJoystick(&desc);CHECK(id!=0);
     SDL_Joystick *stick=SDL_OpenJoystick(id);CHECK(stick);
-    Controller_Init();CHECK(Controller_Count()==1);
+    Controller_Init();CHECK(Controller_Count()==1 && CT_GamepadConnected());
     CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,32767));
     CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_LEFTY,-25000));
     SDL_UpdateJoysticks();Controller_SetGameplay(false);Controller_Pump();
@@ -964,11 +992,50 @@ static void Controller(void)
     CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_LEFTY,-25000));
     SDL_UpdateJoysticks();Controller_Pump();CT_VirtualMove(&move);
     CHECK(move.forward>0.0f && CT_Down(CT_FIRE));
+    /* Hysteresis holds fire through trigger noise, then releases below threshold. */
+    CT_VirtualClearEdges();
+    CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,-18000));
+    SDL_UpdateJoysticks();Controller_Pump();CHECK(CT_Down(CT_FIRE));
+    CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,-25000));
+    SDL_UpdateJoysticks();Controller_Pump();CHECK(!CT_Down(CT_FIRE));
+    /* A held menu/back button must be released before gameplay re-arms. */
+    CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_LEFTY,0));
+    CHECK(SDL_SetJoystickVirtualButton(stick,SDL_GAMEPAD_BUTTON_EAST,true));
+    SDL_UpdateJoysticks();Controller_SetGameplay(false);Controller_Pump();Controller_SetGameplay(true);Controller_Pump();
+    CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,32767));
+    SDL_UpdateJoysticks();Controller_Pump();CHECK(!CT_Down(CT_FIRE));
+    CHECK(SDL_SetJoystickVirtualButton(stick,SDL_GAMEPAD_BUTTON_EAST,false));
+    CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,-32768));
+    SDL_UpdateJoysticks();Controller_Pump();
+    CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,32767));
+    SDL_UpdateJoysticks();Controller_Pump();CHECK(CT_Down(CT_FIRE));
     Controller_ClearTransientState();CT_VirtualClearEdges();Controller_Pump();CT_VirtualMove(&move);
     CHECK(move.forward==0.0f && !CT_Down(CT_FIRE));
     Controller_SetGameplay(false);Controller_Pump();CT_VirtualMove(&move);
     CHECK(move.forward==0.0f && !CT_Down(CT_FIRE));
-    Controller_Shutdown();SDL_CloseJoystick(stick);CHECK(SDL_DetachVirtualJoystick(id));
+    /* Remapped game and menu actions must reach the engine and remain isolated. */
+    ct_gamepad_config old_pad,remap;CT_GamepadGet(&old_pad);remap=old_pad;
+    remap.game_binding[CT_PAD_FIRE]=1;remap.game_binding[CT_PAD_USE]=CT_PAD_SOURCE_RIGHT_TRIGGER;
+    remap.menu_binding[CT_PAD_MENU_CONFIRM]=3;CHECK(CT_GamepadSet(&remap));
+    CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,-32768));
+    Controller_SetGameplay(false);SDL_UpdateJoysticks();Controller_Pump();
+    Controller_SetGameplay(true);SDL_UpdateJoysticks();Controller_Pump();
+    CHECK(SDL_SetJoystickVirtualButton(stick,SDL_GAMEPAD_BUTTON_SOUTH,true));SDL_UpdateJoysticks();Controller_Pump();
+    CHECK(CT_Down(CT_FIRE) && !CT_Down(CT_USE));
+    CHECK(!(Controller_ConsumeUI(NULL)&W3R_UI_CONFIRM));
+    CHECK(SDL_SetJoystickVirtualButton(stick,SDL_GAMEPAD_BUTTON_SOUTH,false));
+    CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,32767));SDL_UpdateJoysticks();
+    CT_VirtualClearEdges();Controller_Pump();CHECK(CT_Down(CT_USE) && !CT_Down(CT_FIRE));
+    /* A button held while switching contexts cannot make an action edge. */
+    CHECK(SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,-32768));
+    CHECK(SDL_SetJoystickVirtualButton(stick,SDL_GAMEPAD_BUTTON_WEST,true));SDL_UpdateJoysticks();
+    Controller_SetGameplay(false);Controller_Pump();CHECK(!(Controller_ConsumeUI(NULL)&W3R_UI_CONFIRM));
+    CHECK(SDL_SetJoystickVirtualButton(stick,SDL_GAMEPAD_BUTTON_WEST,false));SDL_UpdateJoysticks();Controller_Pump();
+    CHECK(SDL_SetJoystickVirtualButton(stick,SDL_GAMEPAD_BUTTON_WEST,true));SDL_UpdateJoysticks();Controller_Pump();
+    CHECK(Controller_ConsumeUI(NULL)&W3R_UI_CONFIRM);CHECK(!CT_Down(CT_USE));
+    CHECK(SDL_SetJoystickVirtualButton(stick,SDL_GAMEPAD_BUTTON_WEST,false));SDL_UpdateJoysticks();Controller_Pump();
+    CHECK(CT_GamepadSet(&old_pad));CT_VirtualClearEdges();
+    Controller_Shutdown();CHECK(!CT_GamepadConnected());SDL_CloseJoystick(stick);CHECK(SDL_DetachVirtualJoystick(id));
     SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
 }
 
@@ -988,6 +1055,18 @@ static void ControllerSetup(const char *dir)
     controller_config_session edit;ControllerConfig_Begin(&edit);
     touch_config initial_game=edit.gameplay,initial_menu=edit.menu;
     ct_gamepad_config initial_pad=edit.gamepad;
+    int pad_values[CONTROLLER_CONFIG_PAD_VALUES];
+    ControllerConfig_EncodePad(&initial_pad,pad_values);
+    ct_gamepad_config decoded_pad=initial_pad;
+    CHECK(ControllerConfig_DecodePad(&decoded_pad,pad_values,CONTROLLER_CONFIG_PAD_VALUES));
+    CHECK(decoded_pad.deadzone==initial_pad.deadzone && decoded_pad.sensitivity==initial_pad.sensitivity && decoded_pad.auto_hide==initial_pad.auto_hide);
+    pad_values[0]=86;
+    CHECK(!ControllerConfig_DecodePad(&decoded_pad,pad_values,CONTROLLER_CONFIG_PAD_VALUES));
+    CHECK(decoded_pad.deadzone==initial_pad.deadzone);
+    ControllerConfig_EncodePad(&initial_pad,pad_values);
+    pad_values[2]=2;
+    CHECK(!ControllerConfig_DecodePad(&decoded_pad,pad_values,CONTROLLER_CONFIG_PAD_VALUES));
+    CHECK(!ControllerConfig_DecodePad(&decoded_pad,pad_values,CONTROLLER_CONFIG_PAD_VALUES-1));
     int layout_values[CONTROLLER_CONFIG_LAYOUT_VALUES];
     ControllerConfig_EncodeLayout(&initial_game,layout_values);
     touch_config decoded=initial_game;
@@ -1015,6 +1094,37 @@ static void ControllerSetup(const char *dir)
     TouchConfig_GetMenu(&unchanged);CHECK(unchanged.opacity!=initial_menu.opacity);
     ControllerConfig_Begin(&edit);edit.gameplay=initial_game;edit.menu=initial_menu;edit.gamepad=initial_pad;
     CHECK(ControllerConfig_Commit(&edit));
+
+    /* Menu editor changes stage independently; cancellation and profile switching
+       must leave the gameplay layout untouched. */
+    ControllerConfig_Begin(&edit);
+    edit.menu.control[0].x=321;edit.menu.control[1].opacity=62;
+    edit.menu.control[2].enabled=false;
+    ControllerConfig_Cancel(&edit);
+    TouchConfig_GetMenu(&unchanged);
+    CHECK(unchanged.control[0].x==initial_menu.control[0].x);
+    ControllerConfig_Begin(&edit);
+    edit.menu.control[0].x=321;edit.menu.control[1].opacity=62;
+    edit.menu.control[2].enabled=false;
+    CHECK(ControllerConfig_Commit(&edit));
+    TouchConfig_GetMenu(&unchanged);
+    CHECK(unchanged.control[0].x==321 && unchanged.control[1].opacity==62 && !unchanged.control[2].enabled);
+    TouchConfig_Get(&unchanged);
+    CHECK(unchanged.control[0].x==initial_game.control[0].x);
+    ControllerConfig_Begin(&edit);edit.menu=initial_menu;CHECK(ControllerConfig_Commit(&edit));
+
+    /* Hiding menu navigation leaves a touch recovery button. It restores the
+       live navigation controls without changing gameplay settings. */
+    touch_config disabled=initial_menu;
+    disabled.control[0].enabled=disabled.control[1].enabled=disabled.control[2].enabled=false;
+    CHECK(TouchConfig_SetMenu(&disabled));
+    TouchOverlay_SetLayout(960,720,0,0,960,720);
+    TouchOverlay_SetContext(TOUCH_CONTEXT_MENU);
+    TouchOverlay_FingerDown(701,0.07f,0.07f);TouchOverlay_FingerUp(701,false);
+    TouchConfig_GetMenu(&unchanged);
+    CHECK(unchanged.control[0].enabled && unchanged.control[1].enabled && unchanged.control[2].enabled);
+    TouchConfig_Get(&unchanged);CHECK(unchanged.control[0].x==initial_game.control[0].x);
+    CHECK(TouchConfig_SetMenu(&initial_menu));TouchOverlay_SetContext(TOUCH_CONTEXT_GAMEPLAY);
 
     /* Profile CRUD and name trimming. */
     CHECK(CT_ControllerProfileCount()==1 && CT_ControllerProfileActive()==0);
@@ -1088,6 +1198,8 @@ static void ControllerSetup(const char *dir)
     seeded[0].gamepad.deadzone=200;seeded[0].gamepad.sensitivity=1;
     seeded[1].gameplay.visibility=TOUCH_VISIBILITY_ALWAYS;seeded[1].gameplay.opacity=60;
     seeded[1].menu.visibility=TOUCH_VISIBILITY_HIDDEN;seeded[1].menu.opacity=45;
+    seeded[1].menu.control[0].x=321;seeded[1].menu.control[1].scale=130;
+    seeded[1].menu.control[2].opacity=48;seeded[1].menu.control[2].enabled=false;
     seeded[1].gamepad.deadzone=33;seeded[1].gamepad.sensitivity=175;seeded[1].gamepad.invert=true;
     CT_ControllerProfileLoad(seeded,2,1);
     CHECK(CT_ControllerProfileCount()==2 && CT_ControllerProfileActive()==1);
@@ -1192,7 +1304,12 @@ static void ControllerSetup(const char *dir)
     CT_ControllerProfileDefaults(&seeded[1],"Persist");
     seeded[1].gameplay.visibility=TOUCH_VISIBILITY_ALWAYS;seeded[1].gameplay.opacity=65;
     seeded[1].menu.visibility=TOUCH_VISIBILITY_HIDDEN;seeded[1].menu.opacity=45;
+    seeded[1].menu.control[0].x=321;seeded[1].menu.control[1].scale=130;
+    seeded[1].menu.control[2].opacity=48;seeded[1].menu.control[2].enabled=false;
     seeded[1].gamepad.deadzone=33;seeded[1].gamepad.sensitivity=175;seeded[1].gamepad.invert=true;
+    seeded[1].gamepad.game_binding[CT_PAD_FIRE]=3;seeded[1].gamepad.menu_binding[CT_PAD_MENU_CONFIRM]=4;
+    seeded[1].gamepad.right_deadzone=22;seeded[1].gamepad.move_sensitivity=155;
+    seeded[1].gamepad.swap_sticks=true;seeded[1].gamepad.trigger_press=45;seeded[1].gamepad.trigger_release=22;
     CT_ControllerProfileLoad(seeded,2,1);
     CHECK(CT_ControllerProfileApply(1));
     CHECK(Config_Save(dir));
@@ -1202,14 +1319,32 @@ static void ControllerSetup(const char *dir)
     CHECK(Config_Load(dir)==CONFIG_LOADED);
     CHECK(CT_ControllerProfileCount()==2 && CT_ControllerProfileActive()==1);
     profile=CT_ControllerProfileGet(1);
+    CHECK(profile && profile->gamepad.game_binding[CT_PAD_FIRE]==3 && profile->gamepad.menu_binding[CT_PAD_MENU_CONFIRM]==4 &&
+          profile->gamepad.right_deadzone==22 && profile->gamepad.move_sensitivity==155 && profile->gamepad.swap_sticks &&
+          profile->gamepad.trigger_press==45 && profile->gamepad.trigger_release==22);
     CHECK(profile && !strcmp(profile->name,"Persist") &&
           profile->gameplay.visibility==TOUCH_VISIBILITY_ALWAYS &&
           profile->gameplay.opacity==65 && profile->menu.visibility==TOUCH_VISIBILITY_HIDDEN &&
-          profile->menu.opacity==45 && profile->gamepad.deadzone==33 &&
+          profile->menu.opacity==45 && profile->menu.control[0].x==321 &&
+          profile->menu.control[1].scale==130 && profile->menu.control[2].opacity==48 &&
+          !profile->menu.control[2].enabled && profile->gamepad.deadzone==33 &&
           profile->gamepad.sensitivity==175 && profile->gamepad.invert);
     TouchConfig_Get(&live);CHECK(live.visibility==TOUCH_VISIBILITY_ALWAYS && live.opacity==65);
     TouchConfig_GetMenu(&menu);CHECK(menu.visibility==TOUCH_VISIBILITY_HIDDEN && menu.opacity==45);
 
+    /* The full set of profiles must survive the larger binding schema. */
+    ct_controller_profile full[CT_CONTROLLER_PROFILES_MAX];
+    for(unsigned i=0;i<CT_CONTROLLER_PROFILES_MAX;++i) {
+        char name[CT_CONTROLLER_PROFILE_NAME];(void)snprintf(name,sizeof(name),"Pad%u",i);
+        CT_ControllerProfileDefaults(&full[i],name);full[i].gamepad.game_binding[CT_PAD_FIRE]=i+1;
+    }
+    CT_ControllerProfileLoad(full,CT_CONTROLLER_PROFILES_MAX,CT_CONTROLLER_PROFILES_MAX-1);
+    CHECK(Config_Save(dir));CHECK(Config_Load(dir)==CONFIG_LOADED);
+    CHECK(CT_ControllerProfileCount()==CT_CONTROLLER_PROFILES_MAX);
+    for(unsigned i=0;i<CT_CONTROLLER_PROFILES_MAX;++i) {
+        const ct_controller_profile *item=CT_ControllerProfileGet(i);
+        CHECK(item && item->gamepad.game_binding[CT_PAD_FIRE]==i+1);
+    }
     ControllerUI_Shutdown();
     CHECK(!ControllerSetup_Available());
     VL_Shutdown();

@@ -14,6 +14,7 @@
 #include "platform/config_file.h"
 #include "platform/touch_overlay.h"
 #include "platform/virtual_input.h"
+#include "platform/ui_events.h"
 #include <SDL3/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -125,6 +126,47 @@ static void Menus(const char *directory)
     CT_SelectPreset(CT_MODERN);
 }
 static SDL_Renderer *renderer;
+static void SaveNameRoundTrip(void)
+{
+    save_info info;
+    CHECK(BeginSaveMenu(true));
+    Key(sc_DownArrow);CHECK(HandleSaveMenu(1)==0);
+    Key(sc_DownArrow);CHECK(HandleSaveMenu(2)==0 && SaveMenuSelected()==2);
+    Key(sc_Enter);CHECK(HandleSaveMenu(3)==0 && SaveMenuEditing());
+    IN_QueueText("Test X");CHECK(HandleSaveMenu(4)==0);
+    Key(0x0e);CHECK(HandleSaveMenu(5)==0);
+    IN_QueueText("Save");CHECK(HandleSaveMenu(6)==0);
+    unsigned health=(unsigned)gamestate.health;
+    Key(sc_Enter);CHECK(HandleSaveMenu(7)==0 && !SaveMenuEditing());
+    CHECK(HandleSaveMenu(8)==0 && HandleSaveMenu(9)==1);
+    Save_ReadInfo(2,&info);CHECK(info.status==SAVE_VALID && !strcmp(info.description,"Test Save"));
+    gamestate.health=1;CHECK(Save_Load(2,10) && (unsigned)gamestate.health==health);
+    CHECK(BeginSaveMenu(true));Key(sc_DownArrow);CHECK(HandleSaveMenu(11)==0);
+    CHECK(SaveMenuSelected()==3);Key(sc_Enter);CHECK(HandleSaveMenu(12)==0 && SaveMenuEditing());
+    IN_QueueText("Cancelled");CHECK(HandleSaveMenu(13)==0);
+    Key(sc_Escape);CHECK(HandleSaveMenu(14)==0 && !SaveMenuEditing());
+    Save_ReadInfo(3,&info);CHECK(info.status==SAVE_EMPTY);
+    Save_ReadInfo(2,&info);CHECK(info.status==SAVE_VALID && !strcmp(info.description,"Test Save"));
+    Key(sc_UpArrow);CHECK(HandleSaveMenu(15)==0 && SaveMenuSelected()==2);
+    Key(sc_Enter);CHECK(HandleSaveMenu(16)==0 && !SaveMenuEditing());
+    CHECK(SaveMenuConfirmingOverwrite());
+    VirtualInput_DispatchUI(UI_SAVE,W3R_UI_BACK,0);
+    CHECK(HandleSaveMenu(17)==0 && !SaveMenuConfirmingOverwrite());
+    Save_ReadInfo(2,&info);CHECK(info.status==SAVE_VALID && !strcmp(info.description,"Test Save"));
+    Key(sc_Enter);CHECK(HandleSaveMenu(18)==0 && SaveMenuConfirmingOverwrite());
+    VirtualInput_DispatchUI(UI_SAVE,W3R_UI_CONFIRM,0);
+    CHECK(HandleSaveMenu(19)==0 && SaveMenuEditing());
+    IN_QueueText(" changed");CHECK(HandleSaveMenu(20)==0);
+    Key(sc_Escape);CHECK(HandleSaveMenu(21)==0 && !SaveMenuEditing());
+    Save_ReadInfo(2,&info);CHECK(info.status==SAVE_VALID && !strcmp(info.description,"Test Save"));
+    Key(sc_Enter);CHECK(HandleSaveMenu(22)==0 && SaveMenuConfirmingOverwrite());
+    VirtualInput_DispatchUI(UI_SAVE,W3R_UI_CONFIRM,0);
+    CHECK(HandleSaveMenu(23)==0 && SaveMenuEditing());
+    IN_QueueText(" 2");CHECK(HandleSaveMenu(24)==0);
+    Key(sc_Enter);CHECK(HandleSaveMenu(25)==0);
+    CHECK(HandleSaveMenu(26)==0 && HandleSaveMenu(27)==1);
+    Save_ReadInfo(2,&info);CHECK(info.status==SAVE_VALID && !strcmp(info.description,"Test Save 2"));
+}
 static void Geometry(int w,int h)
 {
     display_settings d;CHECK(VL_DisplayGet(&d));d.scale=0;d.width=w;d.height=h;d.integer=false;
@@ -217,6 +259,7 @@ static void StaticGameScreens(void)
     CHECK(DemoLoopStartGame(1200) && DemoLoop(1211));TestFinishLoading(1211);CHECK(VW_UpdateScreen());
     SDL_FRect rect;CHECK(SDL_GetRenderLogicalPresentationRect(renderer,&rect));
     CHECK(fabs(rect.w/rect.h-16.0/9)<0.002);
+    SaveNameRoundTrip();
 }
 int main(int argc,char **argv)
 {

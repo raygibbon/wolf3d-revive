@@ -134,7 +134,7 @@ static int HandleTouch(void)
 }
 static bool DrawEdit(void)
 {
-    static const char *const control_names[]={"Move","Fire","Interact","Weapon","Pause"};
+    static const char *const control_names[]={"Move","Fire","Interact","Weapon","Pause","Camera"};
     static const char *const labels[]={"Control","Size","Opacity preview","Handedness",
         "Move left","Move right","Move up","Move down","Save","Cancel"};
     ClearMScreen();DrawStripes(10);DrawWindow(20,50,280,124,BKGDCOLOR);
@@ -261,9 +261,10 @@ static bool Draw(void)
     static const char *const labels[]={"Mouse Enabled","Joystick Enabled","Use joystick port 2",
         "Gravis GamePad Enabled","Mouse Sensitivity","Customize controls","Display settings"};
     for(unsigned i=0;i<7;++i) {
-        fontcolor=ControlActive(i)?(i==control_row?HIGHLIGHT:TEXTCOLOR):DEACTIVE;
-        if(!Text(80,70+(int)i*13,labels[i])) return false;
-        if(i<4 && !VWB_DrawPic(56,73+(int)i*13,i==0 && CT_MouseEnabled()?C_SELECTEDPIC:C_NOTSELECTEDPIC)) return false;
+        bool connected=i==1 && CT_GamepadConnected();
+        fontcolor=(ControlActive(i) || connected)?(i==control_row?HIGHLIGHT:TEXTCOLOR):DEACTIVE;
+        if(!Text(80,70+(int)i*13,connected?"Joystick Connected":labels[i])) return false;
+        if(i<4 && !VWB_DrawPic(56,73+(int)i*13,((i==0 && CT_MouseEnabled()) || connected)?C_SELECTEDPIC:C_NOTSELECTEDPIC)) return false;
     }
     return VWB_DrawPic(24,68+(int)control_row*13,MenuCursorPicture());
 }

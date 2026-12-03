@@ -214,6 +214,10 @@ static void Interface(void)
     CHECK(IN_NextASCII()=='A' && IN_NextASCII()=='!' && !IN_NextASCII());
     IN_MenuKeyEvent(0x3a,true);IN_MenuKeyEvent(0x3a,false);IN_MenuKeyEvent(0x30,true);IN_MenuKeyEvent(0x30,false);
     CHECK(IN_NextASCII()=='B');IN_MenuKeyEvent(0x3a,true);IN_MenuKeyEvent(0x3a,false);IN_ClearKeysDown();
+    IN_QueueText("Name 42!\xc3\xa9");
+    const char *expected_text="Name 42!";
+    for(const char *p=expected_text;*p;++p) CHECK(IN_NextASCII()==*p);
+    CHECK(!IN_NextASCII());
     CHECK(gamestate.TimeCount==time && US_RndIndex()==rng);
     CHECK(DrawSaveActivity(true,false));w3r_byte disk[VL_PIXELS];memcpy(disk,framebuffer,sizeof(disk));
     CHECK(DrawSaveActivity(true,true) && memcmp(disk,framebuffer,sizeof(disk)));

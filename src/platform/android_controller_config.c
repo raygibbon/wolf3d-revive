@@ -7,7 +7,7 @@
 #include <jni.h>
 #include <string.h>
 
-enum { VALUE_COUNT=CONTROLLER_CONFIG_LAYOUT_VALUES };
+enum { LAYOUT_VALUES=CONTROLLER_CONFIG_LAYOUT_VALUES, VALUE_COUNT=2*LAYOUT_VALUES+CONTROLLER_CONFIG_PAD_VALUES };
 /* The UI callback only writes this mailbox. All engine settings are read and
    modified on the SDL thread, including cancellation and persistence. */
 static SDL_Mutex *mailbox_lock;
@@ -34,10 +34,15 @@ void AndroidControllerConfig_Open(void)
     jintArray values=(*env)->NewIntArray(env,VALUE_COUNT),defaults=(*env)->NewIntArray(env,VALUE_COUNT);
     if(method && values && defaults && !(*env)->ExceptionCheck(env)) {
         ControllerConfig_Begin(&session);
-        touch_config def;TouchConfig_Defaults(&def);
+        ct_controller_profile def;CT_ControllerProfileDefaults(&def,"Defaults");
         jint packed[VALUE_COUNT];ControllerConfig_EncodeLayout(&session.gameplay,packed);
+        ControllerConfig_EncodeLayout(&session.menu,packed+LAYOUT_VALUES);
+        ControllerConfig_EncodePad(&session.gamepad,packed+2*LAYOUT_VALUES);
         (*env)->SetIntArrayRegion(env,values,0,VALUE_COUNT,packed);
-        ControllerConfig_EncodeLayout(&def,packed);(*env)->SetIntArrayRegion(env,defaults,0,VALUE_COUNT,packed);
+        ControllerConfig_EncodeLayout(&def.gameplay,packed);
+        ControllerConfig_EncodeLayout(&def.menu,packed+LAYOUT_VALUES);
+        ControllerConfig_EncodePad(&def.gamepad,packed+2*LAYOUT_VALUES);
+        (*env)->SetIntArrayRegion(env,defaults,0,VALUE_COUNT,packed);
         if(session.active && !(*env)->ExceptionCheck(env)) {
             active=true;++generation;VirtualInput_Clear();
             (*env)->CallVoidMethod(env,activity,method,(jint)generation,values,defaults);
@@ -71,7 +76,9 @@ void AndroidControllerConfig_Poll(void)
     if(ready && save) memcpy(values,pending_values,sizeof(values));
     SDL_UnlockMutex(mailbox_lock);
     if(!ready || !active || token!=generation) return;
-    if(save && ControllerConfig_DecodeLayout(&session.gameplay,values,VALUE_COUNT) && ControllerConfig_Commit(&session)) save_request=true;
+    if(save && ControllerConfig_DecodeLayout(&session.gameplay,values,LAYOUT_VALUES) &&
+       ControllerConfig_DecodeLayout(&session.menu,values+LAYOUT_VALUES,LAYOUT_VALUES) &&
+       ControllerConfig_DecodePad(&session.gamepad,values+2*LAYOUT_VALUES,CONTROLLER_CONFIG_PAD_VALUES) && ControllerConfig_Commit(&session)) save_request=true;
     else {
         ControllerConfig_Cancel(&session);
         if(save) {

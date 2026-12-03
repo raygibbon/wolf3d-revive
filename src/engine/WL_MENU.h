@@ -57,6 +57,7 @@ bool BeginSaveMenu(bool saving);
 int HandleSaveMenu(uint64_t ticks);
 unsigned SaveMenuSelected(void);
 bool SaveMenuEditing(void);
+bool SaveMenuConfirmingOverwrite(void);
 bool DrawSoundSettings(void);
 bool BeginSoundSettings(void);
 int HandleSoundSettings(void);

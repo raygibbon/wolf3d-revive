@@ -138,6 +138,64 @@ the focused suite and Android debug build passed after that adjustment
 
 Next action: implement the remaining Workshop-specific layout, precision and controls, then cover transitions and touch picker isolation. Next focused command: `SDL_SDK="$PWD/../cart/vendor/SDL" LD_LIBRARY_PATH="$PWD/../cart/vendor/SDL/build" python3 -m unittest discover -s tests -p test_android.py -v`. Do not mark any milestone complete until its full acceptance evidence exists.
 
+Android keyboard and save correction, 2 December (scope: save names, existing
+high-score and warp text fields, Android atomic save creation and bounded save
+errors; no game input or save format change): SDL text input now owns the IME
+and committed ASCII while an engine text field is active, with the controller
+overlay hidden and gameplay actions disarmed. Existing desktop scancode input
+remains in place. Android's app sandbox rejected the old hard-link publish
+operation during a device save; atomic `renameat2` with no-replace is now used
+for new Android saves. Save errors are redrawn on a clean menu and wrapped to
+the measured proportional font width.
+
+Evidence: focused Android host tests 21/21 PASS; save tests 14/14 PASS,
+including concurrent no-replace publication; DOS menu tests 2 PASS and one
+owned-data skip, including name editing, cancellation of both an empty slot and
+an existing-slot overwrite, and save/load; ASan/UBSan focused Android tests
+21/21 PASS; desktop
+classic tests 8 PASS and four owned-data skips; configuration tests 31 PASS
+and one skip; desktop CART build and Android CART debug APK build exit 0.
+Logs are in `build/validation/controller-integration/android-{text-focused,
+save,save-menu,text-classic,text-config,text-desktop,text-apk}.log`.
+The device run before the filesystem fix confirmed the reported save failure;
+an app-private hard-link probe also returned permission denied. A separate
+device probe executable was denied execution by Android. After the owner made
+the tablet available, the rebuilt APK was installed on device `136026527d84`.
+The system keyboard appeared in the save-name field with the overlay hidden;
+its Return key created `slot1.w3s` in an empty slot. After force-stop and
+restart, the named slot appeared in Load Game and was loaded through the touch
+controls into the saved level. Images: `save-device-menu.png`,
+`save-after-ime.png`, `load-list.png`, and `load-result.png` under the ignored
+`build/validation/controller-integration/` directory. Device IME Back,
+physical-controller release and profile round trips remain NOT RUN; host
+tests cover cancellation and configuration persistence. The full regression
+ran 269 tests with 21 skips and one failure:
+the checked-in transition inventory had stale source line numbers after the
+engine edit. The canonical `python3 scripts/audit_transitions.py --write`
+refreshed the inventory, after which all four transition-audit tests passed.
+The final-source full regression subsequently passed: 269 tests, 21 skipped,
+exit 0 (`android-text-regression-final.log`).
+
+Branch `feature/android-port`, base `d0ef16b`; source and test changes are
+uncommitted. Next device checks: IME Back cancellation, held physical buttons
+and controller-profile persistence. Host rerun: `SDL_SDK="$PWD/../cart/vendor/SDL"
+LD_LIBRARY_PATH="$PWD/../cart/vendor/SDL/build" python3 -m unittest discover
+-s tests -p test_save.py -v`.
+
+Overwrite touch confirmation, 2 December: the save menu's overwrite phase now
+uses the same confirm/back mapping as other Yes/No prompts. Previously the
+touch confirm button emitted Enter, while the prompt accepted Y or N only.
+The DOS menu harness now tests touch cancellation, confirmation followed by
+name cancellation, and confirmation followed by a successful replacement.
+Focused results: DOS menus 2 PASS/1 owned-data skip, Android host 21 PASS,
+save suite 14 PASS, transition audit 4 PASS, desktop build exit 0, Android APK
+build exit 0. The owner approved installing the new debug APK; installation on
+`136026527d84` succeeded. The on-device overwrite interaction is NOT RUN:
+the device was showing active gameplay during the follow-up, so its existing
+save slots were not overwritten. Full regression results above predate this
+small confirmation change. Next: on an expendable save slot, select an existing
+save, press touch Confirm at the overwrite prompt, confirm the name and reload.
+
 RiftDeck interface continuation, 2 December: the configuration transaction now
 records the active profile and rejects a result if the active profile or its
 name has changed while the editor was open. The focused host suite passed 21
@@ -150,3 +208,92 @@ change. Branch: `feature/android-port`, base commit `101c991`; modified files:
 `src/platform/controller_config_bridge.c`, `src/platform/controller_config_bridge.h`,
 `tests/android_tests.c` and this report. Next: connect the Android editor and
 its staged result to the transaction, then rerun the focused command above.
+
+### Independent Android menu layout (scope extension, 2 December)
+
+Scope: expose the existing per-profile menu layout in Wolf3D's native Android
+layout dialog. The dialog stages gameplay and menu values in one transaction;
+menu preview exposes the D-pad, confirm and back only. A menu recovery touch
+control restores disabled navigation controls in the live session. The
+existing gameplay layout, default menu geometry and desktop editor remain the
+baseline. The separately requested Unbound changes are not yet implemented.
+
+Gates: native Wolf3D debug APK build PASS; focused Android host suite PASS
+(21 tests, including menu editing transaction, recovery and profile persistence).
+Wolf3D native dialog interaction on an Android device is NOT RUN. Unbound menu
+editor and engine integration, profile persistence and touchscreen validation
+are NOT RUN. Unbound's first Cart build was interrupted by the checkout rename;
+its cached paths referred to the previous RiftDeck directory. No Unbound source
+files were changed by this revision.
+
+Wolf3D branch `feature/android-port`, base `d0ef16b`; work is uncommitted and
+includes earlier save/keyboard changes. Files for this scope:
+`android/java/com/gibbyte/wolf3drevive/{ControllerLayoutDialog,TouchLayout,TouchLayoutView}.java`,
+`src/platform/{android_controller_config,touch_overlay}.c` and
+`tests/android_tests.c`. The focused command was
+`python3 -m unittest discover -s tests -p test_android.py -v`; the APK command was
+`ANDROID_HOME="$HOME/Android/Sdk" ./build/tools/cart android build debug`.
+Next: implement independent menu geometry, profile persistence and the existing
+native editor selector in `/home/rgibbon/Sync/git/Unbound`, then run its host
+suite and Cart APK build, and verify both native dialogs on an authorised device.
+
+Wolf3D full final-source regression: PASS, 269 tests, 21 skips, with the
+playbook SDL SDK/library environment (`/tmp/wolf-menu-regression-final.log`).
+An earlier run without that environment failed to launch SDL-linked binaries;
+that run does not establish a code regression. Unbound Cart baseline build: PASS, exit 0 (`/tmp/unbound-menu-cart-final.log`),
+using a temporary compatibility path for its pre-rename CMake cache. One retry
+was interrupted during compilation (exit 143), then resumed successfully.
+The temporary path was removed. This APK does not include the outstanding
+Unbound menu customisation.
+Exact next inspection command: `cd "$HOME/Sync/git/Unbound" && rg -n
+'rd_overlay_menu|showTouchLayout|touchArguments' src/riftdeck android/app/src/main/java/org/riftdeck/app`.
+
+### Menu layout continuation and physical-controller audit
+
+Unbound (`feature/android-platform`) now stages independent menu and gameplay
+layouts in the existing Java dialog, copies menu values when copying profiles,
+and passes its menu geometry/style through profile-specific launch CVARs.
+Its engine uses the same geometry for display, picking and D-pad direction;
+original defaults are preserved and a recovery target re-enables disabled
+navigation for the live engine session. The Unbound host suite and Cart Android
+APK build PASS (logs `/tmp/unbound-menu-host-last.log` and
+`/tmp/unbound-menu-updated-apk.log`). The debug APK was installed on the
+previously authorized tablet; the native Menu Controls preview was opened and
+cancelled, showing the three controls (`build/validation/menu-layout/` in the
+Unbound checkout). Save/restart/profile switching and physical controller
+usability on that device are NOT RUN. Wolf3D device dialog was NOT RUN.
+
+Physical-controller requirements M1–M12 are a separate scope extension;
+status is tracked in `docs/milestones/PHYSICAL_CONTROLLER_REMAP.md` and the
+corresponding file in Unbound. Wolf3D now waits for all SDL gamepad buttons,
+triggers and sticks to return to neutral on a gameplay transition and uses
+fixed fire-trigger hysteresis. Focused SDL virtual-device tests: PASS (21);
+ASan/UBSan focused tests: PASS (21); desktop Cart and Android Cart builds:
+PASS; full regression: PASS (269, 21 skips). Logs under `/tmp/wolf-*`.
+This is not a configurable physical controller mapping system. The tests do
+not establish the cause of the owner's reported GameSir mapping issue.
+
+During tablet checks, a tap toggled the Wolf3D Classic mouse setting from on
+to off. The tablet then entered an Unbound game. The Wolf3D process opened by
+the check was stopped and its Classic mouse setting restored to on in its
+private configuration; the active Unbound game was not interrupted.
+
+Unbound desktop CMake build PASS with `NO_OPENAL=ON`, `HAVE_VULKAN=OFF` and
+`DYN_OPENAL=OFF` (`/tmp/unbound-physical-desktop.log`); this is not a full
+sound/Vulkan feature build. Additional Unbound host tests exercise menu-layout
+profile serialization, cancellation, profile copying and isolation; PASS
+(`/tmp/unbound-menu-host-storage.log`). Wolf3D Classic mouse was restored to on;
+its game process was stopped before restoration and Unbound was not interrupted.
+
+### Physical-controller continuation
+
+Unbound now has an Android physical settings dialog and a button-to-existing-key
+adapter, separate gameplay/menu assignments and profile-backed calibration.
+Its physical feature remains PARTIAL: the full input capture, identity,
+diagnostics, action coverage and real hardware gates are outstanding. Details
+and the current test record are in Unbound's
+`docs/milestones/PHYSICAL_CONTROLLER_REMAP.md`. Wolf3D still has no physical
+remapping editor or persisted physical button assignments; the neutral gate
+and fixed hysteresis described above are the only physical changes here.
+Continue from `src/platform/controller_input.c`, `src/engine/WL_CONTROLS.h`,
+`src/platform/config_file.c`, and `android/java/com/gibbyte/wolf3drevive/ControllerLayoutDialog.java`.

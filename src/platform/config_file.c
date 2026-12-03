@@ -16,7 +16,7 @@
 #include <stdarg.h>
 #include <stdint.h>
 #define MAX_FILE 65536U
-#define MAX_RECORDS 1024U
+#define MAX_RECORDS 2048U /* eight profiles, each with touch, menu and physical mappings */
 #define NAME_SIZE 64U
 static char error[256];
 const char *Config_Error(void) { return error; }
@@ -181,7 +181,7 @@ static void Profile(const record *records,unsigned count,const char *section,ct_
 }
 static void TouchLayout(const record *records,unsigned count,const char *section,touch_config *touch)
 {
-    static const char *const names[]={"move","fire","use","weapon","menu"};
+    static const char *const names[]={"move","fire","use","weapon","menu","camera"};
     char key[NAME_SIZE];
     static const char *const modes[]={"automatic","always","hidden"};
     const record *visibility=Find(records,count,section,"visibility");
@@ -212,6 +212,10 @@ static void TouchLayout(const record *records,unsigned count,const char *section
     touch->aim_side=Number(Find(records,count,section,"aim_side"),touch->aim_side,0,1);
     touch->run_mode=Number(Find(records,count,section,"run_mode"),touch->run_mode,0,2);
     touch->floating=Bool(Find(records,count,section,"floating"),touch->floating);
+    const record *scheme=Find(records,count,section,"aim_scheme");
+    if(scheme) touch->aim_scheme=Number(scheme,touch->aim_scheme,0,1);
+    else if(Find(records,count,section,"style")) touch->aim_scheme=1;
+
     for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) {
         (void)snprintf(key,sizeof(key),"%s_x",names[i]);
         touch->control[i].x=Number(Find(records,count,section,key),touch->control[i].x,0,1000);
@@ -257,6 +261,20 @@ static void GamepadSection(const record *records,unsigned count,const char *sect
     pad->invert=Bool(Find(records,count,section,"invert_x"),pad->invert);
     pad->auto_hide=Bool(Find(records,count,section,"auto_hide"),pad->auto_hide);
     pad->manual_override=Bool(Find(records,count,section,"manual_override"),pad->manual_override);
+    pad->right_deadzone=Number(Find(records,count,section,"right_deadzone"),pad->deadzone,0,85);
+    pad->move_sensitivity=Number(Find(records,count,section,"move_sensitivity"),pad->move_sensitivity,25,300);
+    pad->trigger_press=Number(Find(records,count,section,"trigger_press"),pad->trigger_press,5,95);
+    pad->trigger_release=Number(Find(records,count,section,"trigger_release"),pad->trigger_release,0,pad->trigger_press-1);
+    pad->swap_sticks=Bool(Find(records,count,section,"swap_sticks"),pad->swap_sticks);
+    char key[NAME_SIZE];
+    for(unsigned i=0;i<CT_PAD_GAME_ACTIONS;++i) {
+        (void)snprintf(key,sizeof(key),"game_bind_%u",i);
+        pad->game_binding[i]=Number(Find(records,count,section,key),pad->game_binding[i],0,CT_PAD_SOURCE_MAX);
+    }
+    for(unsigned i=0;i<CT_PAD_MENU_ACTIONS;++i) {
+        (void)snprintf(key,sizeof(key),"menu_bind_%u",i);
+        pad->menu_binding[i]=Number(Find(records,count,section,key),pad->menu_binding[i],0,CT_PAD_SOURCE_MAX);
+    }
 }
 static void Apply(const record *records,unsigned count)
 {
@@ -376,17 +394,17 @@ static bool AppendTouch(char *out,size_t *n,const char *section,
 {
     static const char *const modes[]={"automatic","always","hidden"};
     static const char *const styles[]={"classic","modern"};
-    static const char *const names[]={"move","fire","use","weapon","menu"};
+    static const char *const names[]={"move","fire","use","weapon","menu","camera"};
     if(include_header && !Append(out,n,"\n[%s]\n",section)) return false;
     if(!Append(out,n,"visibility = \"%s\"\nstyle = \"%s\"\nopacity = %u\nsize = %u\ndeadzone = %u\n"
                "sensitivity = %u\ninvert_horizontal = %s\nscale = %u\n"
                "move_sensitivity = %u\nturn_sensitivity = %u\naim_sensitivity = %u\n"
-               "aim_start = %u\naim_side = %u\nrun_mode = %u\nfloating = %s\n",
+               "aim_start = %u\naim_side = %u\nrun_mode = %u\nfloating = %s\naim_scheme = %u\n",
                modes[touch->visibility<3?touch->visibility:0],
                styles[touch->style<2?touch->style:0],touch->opacity,touch->size,
                touch->deadzone,touch->sensitivity,touch->invert?"true":"false",touch->scale,
                touch->move_sensitivity,touch->turn_sensitivity,touch->aim_sensitivity,
-               touch->aim_start,touch->aim_side,touch->run_mode,touch->floating?"true":"false"))
+               touch->aim_start,touch->aim_side,touch->run_mode,touch->floating?"true":"false",touch->aim_scheme))
         return false;
     for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i)
         if(!Append(out,n,"%s_x = %u\n%s_y = %u\n%s_scale = %u\n%s_opacity = %u\n%s_enabled = %s\n",
@@ -399,9 +417,14 @@ static bool AppendGamepad(char *out,size_t *n,const char *section,
                           const ct_gamepad_config *pad,bool include_header)
 {
     if(include_header && !Append(out,n,"\n[%s]\n",section)) return false;
-    return Append(out,n,"deadzone = %u\nsensitivity = %u\ninvert_x = %s\nauto_hide = %s\nmanual_override = %s\n",
+    if(!Append(out,n,"deadzone = %u\nsensitivity = %u\ninvert_x = %s\nauto_hide = %s\nmanual_override = %s\n",
                   pad->deadzone,pad->sensitivity,pad->invert?"true":"false",
-                  pad->auto_hide?"true":"false",pad->manual_override?"true":"false");
+                  pad->auto_hide?"true":"false",pad->manual_override?"true":"false")) return false;
+    if(!Append(out,n,"right_deadzone = %u\nmove_sensitivity = %u\ntrigger_press = %u\ntrigger_release = %u\nswap_sticks = %s\n",
+       pad->right_deadzone,pad->move_sensitivity,pad->trigger_press,pad->trigger_release,pad->swap_sticks?"true":"false")) return false;
+    for(unsigned i=0;i<CT_PAD_GAME_ACTIONS;++i) if(!Append(out,n,"game_bind_%u = %u\n",i,pad->game_binding[i])) return false;
+    for(unsigned i=0;i<CT_PAD_MENU_ACTIONS;++i) if(!Append(out,n,"menu_bind_%u = %u\n",i,pad->menu_binding[i])) return false;
+    return true;
 }
 static bool AppendName(char *out,size_t *n,const char *name)
 {

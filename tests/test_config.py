@@ -50,7 +50,7 @@ class ConfigTests(unittest.TestCase):
         s=self.run_config();self.assertEqual((s['high_resolution'],s['enhanced_ui'],s['render_auto'],s['render_width'],s['render_height'],s['aspect'],s['linear'],s['vsync'],s['smooth']),(0,0,0,640,480,0,0,0,0))
 
     defaults={'visibility':0,'style':0,'opacity':25,'size':100,'deadzone':15,'sensitivity':10,'invert':0,'scale':100,
-              'controls':[[150,640,100],[890,850,100],[680,880,100],[400,910,100],[940,80,100]]}
+              'controls':[[150,640,100],[890,850,100],[680,880,100],[400,910,100],[940,80,100],[650,640,100]]}
     def test_touch_defaults(self):
         s=self.run_config();self.assertEqual(s['touch'],self.defaults)
     def test_touch_load_clamp_and_save_roundtrip(self):
@@ -61,6 +61,8 @@ class ConfigTests(unittest.TestCase):
         s=self.run_config();self.assertEqual(s['touch'],expected)
         self.run_config('migrate');parsed=tomllib.loads(self.path.read_text())['touch']
         self.assertEqual(parsed['style'],'modern')
+        self.assertEqual(parsed['aim_scheme'],1)  # Existing profiles retain swipe aim.
+        self.assertEqual((parsed['camera_x'],parsed['camera_y']),(650,640))
         self.assertEqual(parsed['scale'],120)
         self.assertEqual(parsed['move_x'],175)
         self.assertEqual(parsed['move_scale'],115)
@@ -89,7 +91,7 @@ class ConfigTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.write(text);s=self.run_config();self.assertEqual(s['result'],2);self.assertEqual(s['preset'],0);self.assertEqual(s['music'],70);self.assertEqual(self.path.read_text(),text)
     def test_binary_encoding_and_limits(self):
-        for data in (b'[audio]\nx=1\x00',b'#\xff',b'#\xc0\xaf',b'#\xed\xa0\x80',b'#\xf4\x90\x80\x80',b'#'+b'x'*1025,b'#'+b'x'*65537,b'[audio]\n'+b'k'*64+b'=1',b'[audio]\n'+b'\n'.join(f'k{n}=1'.encode() for n in range(1025)),b'\n'.join(f'[s{n}]'.encode() for n in range(65))):
+        for data in (b'[audio]\nx=1\x00',b'#\xff',b'#\xc0\xaf',b'#\xed\xa0\x80',b'#\xf4\x90\x80\x80',b'#'+b'x'*1025,b'#'+b'x'*65537,b'[audio]\n'+b'k'*64+b'=1',b'[audio]\n'+b'\n'.join(f'k{n}=1'.encode() for n in range(2049)),b'\n'.join(f'[s{n}]'.encode() for n in range(65))):
             with self.subTest(size=len(data)):
                 self.write(data);self.assertEqual(self.run_config()['result'],2)
     def test_unknown_schema_preserved(self):

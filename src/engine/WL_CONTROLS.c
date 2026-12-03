@@ -26,21 +26,25 @@ static bool (*layout_validator)(const touch_config *);
    APK updates. A zero control scale is the legacy/default sentinel. */
 static const touch_control_layout default_layout[TOUCH_LAYOUT_COUNT]={
     {150,640,100,100,true},{890,850,100,100,true},{680,880,100,100,true},
-    {400,910,100,100,true},{940,80,100,100,true}
+    {400,910,100,100,true},{940,80,100,100,true},{650,640,100,100,true}
 };
 static touch_config touch_settings={
     TOUCH_VISIBILITY_AUTOMATIC,TOUCH_STYLE_CLASSIC,25,100,15,10,false,100,
-    100,100,100,45,0,0,false,
+    100,100,100,45,0,0,false,0,
     {{150,640,100,100,true},{890,850,100,100,true},{680,880,100,100,true},
-     {400,910,100,100,true},{940,80,100,100,true}}
+     {400,910,100,100,true},{940,80,100,100,true},{650,640,100,100,true}}
 };
 static touch_config menu_settings={
     TOUCH_VISIBILITY_ALWAYS,TOUCH_STYLE_CLASSIC,35,100,15,10,false,100,
-    100,100,100,45,0,0,false,
+    100,100,100,45,0,0,false,0,
     {{120,500,100,100,true},{880,500,100,100,true},{500,880,100,100,true},
-     {120,880,100,100,true},{940,80,100,100,true}}
+     {120,880,100,100,true},{940,80,100,100,true},{650,640,100,100,true}}
 };
-static ct_gamepad_config gamepad_settings={18,100,false,true,false};
+static ct_gamepad_config gamepad_settings={18,100,false,true,false,
+    {12,13,14,15,28,1,8,10,11,7},{12,13,14,15,1,2,7},18,100,25,18,false};
+static bool gamepad_connected;
+void CT_GamepadSetConnected(bool connected) { gamepad_connected=connected; }
+bool CT_GamepadConnected(void) { return gamepad_connected; }
 static const char *const visibility_names[]={"Automatic","Always visible","Always hidden"};
 static const char *const style_names[]={"Classic","Modern"};
 const char *TouchConfig_VisibilityName(unsigned visibility)
@@ -95,6 +99,7 @@ bool TouchConfig_Set(const touch_config *in)
     if(touch_settings.aim_start>90) touch_settings.aim_start=90;
     if(touch_settings.aim_side>1) touch_settings.aim_side=0;
     if(touch_settings.run_mode>2) touch_settings.run_mode=0;
+    if(touch_settings.aim_scheme>1) touch_settings.aim_scheme=0;
     for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) {
         touch_control_layout *c=&touch_settings.control[i];
         if(!c->scale) { *c=default_layout[i];continue; }
@@ -155,6 +160,10 @@ void CT_GamepadDefaults(ct_gamepad_config *out)
     if(!out) return;
     out->deadzone=18;out->sensitivity=100;out->invert=false;
     out->auto_hide=true;out->manual_override=false;
+    out->right_deadzone=18;out->move_sensitivity=100;out->trigger_press=25;out->trigger_release=18;out->swap_sticks=false;
+    static const unsigned game[]={12,13,14,15,28,1,8,10,11,7};
+    static const unsigned menu[]={12,13,14,15,1,2,7};
+    memcpy(out->game_binding,game,sizeof(game));memcpy(out->menu_binding,menu,sizeof(menu));
 }
 void CT_GamepadGet(ct_gamepad_config *out) { if(out) *out=gamepad_settings; }
 bool CT_GamepadSet(const ct_gamepad_config *in)
@@ -164,6 +173,14 @@ bool CT_GamepadSet(const ct_gamepad_config *in)
     if(gamepad_settings.deadzone>85) gamepad_settings.deadzone=85;
     if(gamepad_settings.sensitivity<25) gamepad_settings.sensitivity=25;
     if(gamepad_settings.sensitivity>300) gamepad_settings.sensitivity=300;
+    if(gamepad_settings.right_deadzone>85) gamepad_settings.right_deadzone=85;
+    if(gamepad_settings.move_sensitivity<25) gamepad_settings.move_sensitivity=25;
+    if(gamepad_settings.move_sensitivity>300) gamepad_settings.move_sensitivity=300;
+    if(gamepad_settings.trigger_press<5 || gamepad_settings.trigger_press>95) gamepad_settings.trigger_press=25;
+    if(gamepad_settings.trigger_release>=gamepad_settings.trigger_press) gamepad_settings.trigger_release=gamepad_settings.trigger_press-1;
+    ct_gamepad_config defaults;CT_GamepadDefaults(&defaults);
+    for(unsigned i=0;i<CT_PAD_GAME_ACTIONS;++i) if(gamepad_settings.game_binding[i]>CT_PAD_SOURCE_MAX) gamepad_settings.game_binding[i]=defaults.game_binding[i];
+    for(unsigned i=0;i<CT_PAD_MENU_ACTIONS;++i) if(gamepad_settings.menu_binding[i]>CT_PAD_SOURCE_MAX) gamepad_settings.menu_binding[i]=defaults.menu_binding[i];
     return true;
 }
 static touch_editor_ops editor_ops;

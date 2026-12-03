@@ -23,7 +23,11 @@ static void Pulse(unsigned scan)
     IN_MenuKeyEvent(scan,false);
 }
 static bool Gameplay(ui_state state) { return state==UI_GAME; }
-static bool Confirmation(ui_state state) { return state==UI_CONFIRM || state==UI_QUICK; }
+static bool Confirmation(ui_state state)
+{
+    return state==UI_CONFIRM || state==UI_QUICK ||
+           (state==UI_SAVE && SaveMenuConfirmingOverwrite());
+}
 static void Confirm(ui_state state)
 {
     /* A confirmation consumes Y/N. Emitting Enter as well leaves a stale key
@@ -76,6 +80,13 @@ void VirtualInput_DispatchUI(ui_state state,unsigned ui,unsigned weapon)
 void VirtualInput_Pump(void)
 {
 #ifdef __ANDROID__
+    if(DemoLoopTextInput()) {
+        Controller_SetGameplay(false);
+        CT_VirtualClear(0);CT_VirtualClear(1);CT_VirtualClearEdges();
+        (void)TouchOverlay_ConsumeUI(NULL);Controller_Pump();
+        (void)Controller_ConsumeUI(NULL);
+        return;
+    }
     if(AndroidControllerConfig_Active()) {
         Controller_SetGameplay(false);
         CT_VirtualClear(0);CT_VirtualClear(1);CT_VirtualClearEdges();

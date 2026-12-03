@@ -29,6 +29,17 @@ char IN_ScanASCII(unsigned scan)
 void IN_ClearPressed(void) { ack=false; memset(pressed, 0, sizeof(pressed)); LastScan = 0; LastASCII = 0; ascii_read = ascii_write = 0;CT_EndTic(); }
 void IN_ClearKeysDown(void) { memset(Keyboard, 0, sizeof(Keyboard)); IN_ClearPressed();CT_Clear(); }
 void IN_KeyEvent(unsigned scan,bool down) { CT_LegacyKey(scan,down);IN_MenuKeyEvent(scan,down); }
+void IN_QueueText(const char *text)
+{
+    if(!text) return;
+    for(const unsigned char *p=(const unsigned char *)text;*p;++p) {
+        if(*p<32 || *p>126) continue;
+        unsigned next=(ascii_write+1)%128;
+        if(next==ascii_read) ascii_read=(ascii_read+1)%128;
+        ascii_scans[ascii_write]=0;ascii_chars[ascii_write]=(char)*p;ascii_write=next;
+        LastASCII=(char)*p;
+    }
+}
 void IN_MenuKeyEvent(unsigned scan, bool down)
 {
     if (!scan || scan >= 128) return;

@@ -65,6 +65,11 @@ static char disk_name[SAVE_DESCRIPTION];
 static enum { QUICK_END,QUICK_LOAD,QUICK_QUIT,QUICK_NEW,QUICK_ERROR } quick_action;
 static bool Attract(void) { return state <= UI_HIGHSCORES || state==UI_DEMO || state==UI_RATING; }
 ui_state DemoLoopState(void) { return state; }
+bool DemoLoopTextInput(void)
+{
+    return (state==UI_SAVE && SaveMenuEditing()) || state==UI_WARP ||
+           (state==UI_RESULTS && score_rank>=0 && !score_error);
+}
 void DemoLoopPrepareExit(void) { if(state==UI_BOSS) SD_SetEnabled(boss_music,boss_effects);if(state==UI_PAUSE) SD_SetMusicPaused(pause_previous); }
 
 static bool GameError(void)

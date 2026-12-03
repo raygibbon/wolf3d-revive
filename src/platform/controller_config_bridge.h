@@ -6,7 +6,10 @@
 #include "engine/WL_CONTROLS.h"
 #include <stddef.h>
 
-enum { CONTROLLER_CONFIG_LAYOUT_VALUES=3+TOUCH_LAYOUT_COUNT*5 };
+enum { CONTROLLER_CONFIG_LAYOUT_VALUES=4+TOUCH_LAYOUT_COUNT*5 };
+enum { CONTROLLER_CONFIG_PAD_VALUES=10+CT_PAD_GAME_ACTIONS+CT_PAD_MENU_ACTIONS };
+void ControllerConfig_EncodePad(const ct_gamepad_config *config,int *values);
+bool ControllerConfig_DecodePad(ct_gamepad_config *config,const int *values,size_t count);
 void ControllerConfig_EncodeLayout(const touch_config *config,int *values);
 bool ControllerConfig_DecodeLayout(touch_config *config,const int *values,size_t count);
 

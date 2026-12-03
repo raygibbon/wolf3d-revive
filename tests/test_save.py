@@ -7,6 +7,9 @@ import subprocess
 import tempfile
 import unittest
 import zlib
+import ctypes
+import concurrent.futures
+import sys
 from test_engine import ROOT, fixtures
 from game_fixtures import finale_files
 
@@ -86,6 +89,31 @@ class SaveTests(unittest.TestCase):
             owned = self.slots / 'owned'; owned.mkdir()
             for mode in ['write', 'read']:
                 subprocess.run([program, os.environ['WOLF3D_DATA'], str(owned), mode], env=env, check=True)
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux renameat2 required')
+    def test_android_create_if_absent_is_atomic(self):
+        lib = Path(self.__class__.temp.name) / 'android-save-file.so'
+        subprocess.run(shlex.split(os.environ.get('CC', 'gcc')) + [
+            '-std=c11', '-Wall', '-Wextra', '-Werror', '-fPIC', '-shared',
+            '-DW3R_TEST_ANDROID_RENAME', str(ROOT / 'src/platform/save_file.c'),
+            '-o', str(lib)], check=True)
+        write = ctypes.CDLL(str(lib)).SaveFile_WriteAtomic
+        write.argtypes = [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_bool]
+        write.restype = ctypes.c_bool
+        path = os.fsencode(self.slots / 'race.w3s')
+        def create(n):
+            payload = ('candidate-%d' % n).encode()
+            return write(path, payload, len(payload), False)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(create, range(8)))
+        self.assertEqual(sum(results), 1)
+        original = (self.slots / 'race.w3s').read_bytes()
+        self.assertTrue(original.startswith(b'candidate-'))
+        self.assertFalse(write(path, b'rejected', 8, False))
+        self.assertEqual((self.slots / 'race.w3s').read_bytes(), original)
+        self.assertTrue(write(path, b'replacement', 11, True))
+        self.assertEqual((self.slots / 'race.w3s').read_bytes(), b'replacement')
+        self.assertEqual(list(self.slots.glob('*.tmp-*')), [])
 
     def test_all_slots_and_deterministic_continuation(self):
         self.seed()

@@ -2,10 +2,37 @@
 #include "controller_config_bridge.h"
 #include <string.h>
 
+void ControllerConfig_EncodePad(const ct_gamepad_config *c,int *out)
+{
+    if(!c || !out) return;
+    out[0]=(int)c->deadzone;out[1]=(int)c->sensitivity;out[2]=c->invert?1:0;
+    out[3]=c->auto_hide?1:0;out[4]=c->manual_override?1:0;
+    out[5]=(int)c->right_deadzone;out[6]=(int)c->move_sensitivity;out[7]=c->swap_sticks?1:0;
+    out[8]=(int)c->trigger_press;out[9]=(int)c->trigger_release;
+    for(unsigned i=0;i<CT_PAD_GAME_ACTIONS;++i) out[10+i]=(int)c->game_binding[i];
+    for(unsigned i=0;i<CT_PAD_MENU_ACTIONS;++i) out[10+CT_PAD_GAME_ACTIONS+i]=(int)c->menu_binding[i];
+}
+bool ControllerConfig_DecodePad(ct_gamepad_config *c,const int *in,size_t count)
+{
+    if(!c || !in || count!=CONTROLLER_CONFIG_PAD_VALUES || in[0]<0 || in[0]>85 ||
+       in[1]<25 || in[1]>300 || in[2]<0 || in[2]>1 || in[3]<0 || in[3]>1 || in[4]<0 || in[4]>1) return false;
+    if(in[5]<0 || in[5]>85 || in[6]<25 || in[6]>300 || in[7]<0 || in[7]>1 ||
+       in[8]<5 || in[8]>95 || in[9]<0 || in[9]>=in[8]) return false;
+    for(unsigned i=10;i<CONTROLLER_CONFIG_PAD_VALUES;++i) if(in[i]<0 || in[i]>CT_PAD_SOURCE_MAX) return false;
+    ct_gamepad_config candidate=*c;candidate.deadzone=(unsigned)in[0];candidate.sensitivity=(unsigned)in[1];
+    candidate.invert=in[2]!=0;candidate.auto_hide=in[3]!=0;candidate.manual_override=in[4]!=0;
+    candidate.right_deadzone=(unsigned)in[5];candidate.move_sensitivity=(unsigned)in[6];candidate.swap_sticks=in[7]!=0;
+    candidate.trigger_press=(unsigned)in[8];candidate.trigger_release=(unsigned)in[9];
+    for(unsigned i=0;i<CT_PAD_GAME_ACTIONS;++i) candidate.game_binding[i]=(unsigned)in[10+i];
+    for(unsigned i=0;i<CT_PAD_MENU_ACTIONS;++i) candidate.menu_binding[i]=(unsigned)in[10+CT_PAD_GAME_ACTIONS+i];
+    *c=candidate;return true;
+}
+
 void ControllerConfig_EncodeLayout(const touch_config *c,int *out)
 {
     if(!c || !out) return;
     out[0]=(int)c->opacity;out[1]=(int)c->size;out[2]=(int)c->scale;
+    out[3+TOUCH_LAYOUT_COUNT*5]=(int)c->aim_scheme;
     for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) {
         unsigned j=3+i*5;const touch_control_layout *v=&c->control[i];
         out[j]=(int)v->x;out[j+1]=(int)v->y;out[j+2]=(int)v->scale;
@@ -17,7 +44,9 @@ bool ControllerConfig_DecodeLayout(touch_config *c,const int *in,size_t count)
     if(!c || !in || count!=CONTROLLER_CONFIG_LAYOUT_VALUES) return false;
     for(unsigned i=0;i<CONTROLLER_CONFIG_LAYOUT_VALUES;++i) if(in[i]<0) return false;
     for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) if(in[3+i*5+4]>1) return false;
+    if(in[3+TOUCH_LAYOUT_COUNT*5]>1) return false;
     touch_config candidate=*c;
+    candidate.aim_scheme=(unsigned)in[3+TOUCH_LAYOUT_COUNT*5];
     candidate.opacity=(unsigned)in[0];candidate.size=(unsigned)in[1];candidate.scale=(unsigned)in[2];
     for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) {
         unsigned j=3+i*5;touch_control_layout *v=&candidate.control[i];
@@ -37,7 +66,7 @@ static bool TouchValid(const touch_config *c)
        c->deadzone>85 || c->sensitivity<1 || c->sensitivity>40 ||
        c->scale<50 || c->scale>160 || c->move_sensitivity<1 || c->move_sensitivity>300 ||
        c->turn_sensitivity<1 || c->turn_sensitivity>300 || c->aim_sensitivity<1 ||
-       c->aim_sensitivity>300 || c->aim_start>90 || c->aim_side>1 || c->run_mode>2) return false;
+       c->aim_sensitivity>300 || c->aim_start>90 || c->aim_side>1 || c->run_mode>2 || c->aim_scheme>1) return false;
     for(unsigned i=0;i<TOUCH_LAYOUT_COUNT;++i) {
         const touch_control_layout *v=&c->control[i];
         if(v->x>1000 || v->y>1000 || v->scale<50 || v->scale>160 || v->opacity>100) return false;

@@ -16,6 +16,7 @@ static bool saving;
 unsigned SaveMenuSelected(void) { return selected; }
 static enum { PICK_SLOT,OVERWRITE,EDIT_NAME,SLOT_ERROR,SLOT_WORK } phase;
 bool SaveMenuEditing(void) { return phase==EDIT_NAME; }
+bool SaveMenuConfirmingOverwrite(void) { return phase==OVERWRITE; }
 static char name[SAVE_DESCRIPTION];
 static uint64_t work_at;
 static bool work_done;
@@ -62,13 +63,23 @@ static bool BeginName(void)
 static bool Error(const char *text)
 {
     phase=SLOT_ERROR;IN_ClearKeysDown();fontnumber=1;
-    /* Keep error dialogs inside the original 320-pixel layout. */
-    char message[384];size_t at=0;unsigned column=0;
+    /* Measure the original proportional font, rather than guessing a character
+       count: wide letters can otherwise push the dialog off the screen. */
+    char message[384],line[256];size_t at=0,len=0;
     for(const char *p=text;*p && at<sizeof(message)-40;++p) {
-        if(*p==' ' && column>=29) { message[at++]='\n';column=0; }
-        else { message[at++]=*p;++column; }
+        if(*p=='\n') { message[at++]='\n';len=0;continue; }
+        if(len+2>=sizeof(line)) { message[at++]='\n';len=0; }
+        line[len]=*p;line[len+1]=0;int width,height;
+        if(!VW_MeasurePropString(line,&width,&height)) return false;
+        if(width>260 && len) {
+            message[at++]='\n';len=0;
+            if(*p==' ') continue;
+            line[0]=*p;line[1]=0;
+        }
+        message[at++]=*p;++len;
     }
-    (void)strcpy(message+at,"\nPress a key to return.");return Message(message);
+    (void)strcpy(message+at,"\nPress a key to return.");
+    return DrawSlots() && Message(message);
 }
 int HandleSaveMenu(uint64_t ticks)
 {
